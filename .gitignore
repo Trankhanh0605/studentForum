@@ -1,1 +1,12 @@
 .DS_Store
+
+# Environment variables
+.env
+
+# Docker
+*.db
+*.sqlite
+*.log
+*.pyc
+
+node_modules
