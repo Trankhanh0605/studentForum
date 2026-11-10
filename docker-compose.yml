@@ -16,8 +16,8 @@ services:
     image: phpmyadmin:5.2
     environment:
       - PMA_HOST=database
-      - PMA_USER=${DB_USER}
-      - PMA_PASSWORD=${DB_PASSWORD}
+      - PMA_USER=root
+      - PMA_PASSWORD=${DB_ROOT_PASSWORD}
       - PMA_PORT=3306
     depends_on: [db]
     ports:
