@@ -1,5 +1,5 @@
 
-CREATE TABLE IF NOT EXISTS User(
+CREATE TABLE IF NOT EXISTS AppUser(
     id              INT             PRIMARY KEY AUTO_INCREMENT,
     username        VARCHAR(64)     UNIQUE  NOT NULL,
     email           VARCHAR(256),
@@ -180,12 +180,12 @@ CREATE TABLE SubscribeNotificationTo (
 -- --------- FK ----------------
 ALTER TABLE UserPhone 
     ADD CONSTRAINT
-        FOREIGN KEY (user_id) REFERENCES User (id)
+        FOREIGN KEY (user_id) REFERENCES AppUser (id)
         ON DELETE CASCADE ON UPDATE CASCADE;
     
 ALTER TABLE Student
     ADD CONSTRAINT
-        FOREIGN KEY (user_id) REFERENCES User (id)
+        FOREIGN KEY (user_id) REFERENCES AppUser (id)
         ON DELETE CASCADE ON UPDATE CASCADE,
     ADD CONSTRAINT
         FOREIGN KEY (uni_id) REFERENCES University (uni_id)
@@ -193,7 +193,7 @@ ALTER TABLE Student
     
 ALTER TABLE CommunityAdmin
     ADD CONSTRAINT
-        FOREIGN KEY (user_id) REFERENCES User (id)
+        FOREIGN KEY (user_id) REFERENCES AppUser (id)
         ON DELETE CASCADE ON UPDATE CASCADE,
     ADD CONSTRAINT
         FOREIGN KEY (community_id) REFERENCES Community (id)
@@ -282,7 +282,7 @@ ALTER TABLE MemberOf
 
 ALTER TABLE Votes
   ADD CONSTRAINT fk_votes_user
-    FOREIGN KEY (user_id) REFERENCES User(id)
+    FOREIGN KEY (user_id) REFERENCES AppUser(id)
     ON DELETE CASCADE ON UPDATE CASCADE,
   ADD CONSTRAINT fk_votes_discussionitem
     FOREIGN KEY (discussion_item_id) REFERENCES DiscussionItem(id)
@@ -293,12 +293,12 @@ ALTER TABLE Notification
     FOREIGN KEY (discussion_item_id) REFERENCES DiscussionItem(id)
     ON DELETE CASCADE ON UPDATE CASCADE,
   ADD CONSTRAINT fk_notification_user
-    FOREIGN KEY (user_id) REFERENCES User(id)
+    FOREIGN KEY (user_id) REFERENCES AppUser(id)
     ON DELETE CASCADE ON UPDATE CASCADE;
 
 ALTER TABLE SubscribeNotificationTo
   ADD CONSTRAINT fk_subscribe_user
-    FOREIGN KEY (user_id) REFERENCES User(id)
+    FOREIGN KEY (user_id) REFERENCES AppUser(id)
     ON DELETE CASCADE ON UPDATE CASCADE,
   ADD CONSTRAINT fk_subscribe_discussionitem
     FOREIGN KEY (discussion_item_id) REFERENCES DiscussionItem(id)

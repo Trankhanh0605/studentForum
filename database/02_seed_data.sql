@@ -30,11 +30,11 @@ INSERT INTO Community (id, com_name, creation_date, com_description, uni_id) VAL
   (5, 'HCMUTE Community', '2026-08-19 08:00:00', 'Cộng đồng sinh viên Sư phạm Kỹ thuật',      5);
 
 -- ---------------------------------------------------------------------
--- User: 1..10 là sinh viên; 9, 10 vừa là sinh viên vừa là community admin
+-- AppUser: 1..10 là sinh viên; 9, 10 vừa là sinh viên vừa là community admin
 --       (chuyên biệt hóa chồng lấn); 11..13 chỉ là community admin.
 -- Email đúng đuôi trường; đủ 18 tuổi; mật khẩu lưu dạng băm SHA-256.
 -- ---------------------------------------------------------------------
-INSERT INTO User (id, username, email, lname, mname, fname, date_of_birth, gender, created_date, password_hash) VALUES
+INSERT INTO AppUser (id, username, email, lname, mname, fname, date_of_birth, gender, created_date, password_hash) VALUES
   (1,  'mai.dang',     'mai.dang@hcmut.edu.vn',      'Đặng',  'Thị Hoàng', 'Mai',   '2006-03-14', 'F', '2026-08-20 09:00:00', SHA2('mai@2026', 256)),
   (2,  'khanh.tran',   'khanh.tran@hcmut.edu.vn',    'Trần',  'Nguyễn',    'Khánh', '2006-06-05', 'M', '2026-08-20 10:00:00', SHA2('khanh@2026', 256)),
   (3,  'nam.le',       'nam.le@hcmut.edu.vn',        'Lê',    'Mai',       'Nam',   '2006-01-22', 'M', '2026-08-21 08:30:00', SHA2('nam@2026', 256)),
@@ -77,7 +77,7 @@ INSERT INTO Student (user_id, program, uni_id) VALUES
 
 -- ---------------------------------------------------------------------
 -- CommunityAdmin: mỗi admin quản lý đúng một community (CONTROL).
--- User 9 (sinh viên UEH) quản lý community UEH; user 10 (sinh viên
+-- AppUser 9 (sinh viên UEH) quản lý community UEH; AppUser 10 (sinh viên
 -- HCMUTE) quản lý community HCMUTE.
 -- ---------------------------------------------------------------------
 INSERT INTO CommunityAdmin (user_id, privileges, community_id) VALUES
