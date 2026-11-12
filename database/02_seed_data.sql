@@ -1,17 +1,4 @@
--- =====================================================================
--- StudentForum - Team 4 - BTL2 - 02_seed_data.sql (Đặng Thị Hoàng Mai)
--- Chạy SAU 01_schema.sql, TRƯỚC 04_triggers.sql.
--- Quy ước mã DiscussionItem: 1..99 FORUM, 101..199 POST, 201..299 COMMENT.
--- Dữ liệu dành cho demo và test:
---   * Post 1 đã sửa đủ 5 lần (demo trigger 2.2.1 chặn lần sửa thứ 6);
---     Post 2 chưa sửa lần nào.
---   * Bình luận lồng nhau: Post 1 (1 -> 2 -> 3), Post 11 (2 nhánh).
---   * Số bình luận mỗi bài khác nhau (0 đến 6) cho GROUP BY / HAVING;
---     Post 13 không có bình luận nào.
---   * Forum 'Kinh tế học đại cương' chưa có bài nào.
---   * Sinh viên 9 chưa đăng bài và chưa được ai vote (điểm uy tín = 0).
---   * Community nào cũng có ít nhất 3 thành viên.
--- =====================================================================
+
 -- ---------------------------------------------------------------------
 -- SystemAdmin
 -- ---------------------------------------------------------------------
