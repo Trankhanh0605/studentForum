@@ -1,4 +1,3 @@
-USE StudentForum;
 
 DROP PROCEDURE IF EXISTS sp_GetPostsByForum;
 DROP PROCEDURE IF EXISTS sp_GetActiveAuthorsStats;

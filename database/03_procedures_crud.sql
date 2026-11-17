@@ -1,7 +1,5 @@
 -- MỤC 2.1: THỦ TỤC CRUD TRÊN BẢNG POST
 
-USE StudentForum;
-
 DROP PROCEDURE IF EXISTS sp_InsertPost;
 DROP PROCEDURE IF EXISTS sp_UpdatePost;
 DROP PROCEDURE IF EXISTS sp_DeletePost;
