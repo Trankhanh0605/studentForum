@@ -43,7 +43,7 @@ app.use(errorHandler);
 // Start Server only when executed directly (not when required in tests)
 if (require.main === module) {
   app.listen(PORT, () => {
-    console.log(`🚀 StudentForum API server is running on http://localhost:${PORT}`);
+    console.log(`StudentForum API server is running on http://localhost:${PORT}`);
   });
 }
 
