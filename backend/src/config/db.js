@@ -9,7 +9,4 @@ const pool = createPool({
     connectionLimit: 10
 });
 
-// Supports both `const pool = require('../config/db')` (auth, meta, posts)
-// and `const { pool } = require('../config/db')` (queries, stats)
-pool.pool = pool;
-module.exports = pool;
+module.exports = { pool };
