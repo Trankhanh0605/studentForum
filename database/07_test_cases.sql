@@ -1,3 +1,4 @@
+<<<<<<< Updated upstream
 -- 07_test_cases.sql
 -- Comprehensive test suite for StudentForum database
 -- Each stored procedure, trigger, and function receives at least 10 test cases.
@@ -288,3 +289,76 @@ CALL show_test('sp_GetActiveAuthorsStats – Date Filter');
 CALL sp_GetActiveAuthorsStats(1, '2026-10-01 00:00:00', 1, 0);
 
 -- End of test suite
+=======
+-- =====================================================================
+--  07_test_cases.sql
+--  Test fn_CalculateUserReputation TRÊN DỮ LIỆU THẬT (01_schema + 02_seed)
+--  Chạy sau: 01_schema.sql, 02_seed_data.sql, 06_functions.sql
+--  Toàn bộ thay đổi nằm trong TRANSACTION, ROLLBACK ở cuối.
+-- =====================================================================
+
+DELETE FROM Votes   WHERE discussion_item_id IN (9001, 9002);
+DELETE FROM Comment WHERE discussion_item_id = 9002;
+DELETE FROM Post    WHERE discussion_item_id = 9001;
+DELETE FROM DiscussionItem WHERE id IN (9001, 9002);
+
+SET @base  := fn_CalculateUserReputation(1);
+SET @forum := (SELECT forum_name FROM Forum WHERE comm_id = 1 LIMIT 1);
+
+SET @r0 := fn_CalculateUserReputation(1) - @base;
+SET @r7 := fn_CalculateUserReputation(999999);
+
+START TRANSACTION;
+
+INSERT INTO DiscussionItem (id, type) VALUES (9001, 'POST'), (9002, 'COMMENT');
+
+INSERT INTO Post (content, created_time, user_id, comm_id, forum_name, discussion_item_id)
+VALUES ('Bai test cho fn_CalculateUserReputation', NOW(), 1, 1, @forum, 9001);
+SET @pid := LAST_INSERT_ID();
+
+INSERT INTO Comment (post_id, comment_id, content, created_date, user_id, parent_id, discussion_item_id)
+VALUES (@pid, 1, 'Comment test', NOW(), 1, NULL, 9002);
+
+INSERT INTO Votes (user_id, discussion_item_id, upvote, last_vote_date) VALUES
+  (2, 9001, TRUE,  NOW()),
+  (3, 9001, TRUE,  NOW()),
+  (4, 9001, FALSE, NOW());
+SET @r1 := fn_CalculateUserReputation(1) - @base;
+
+INSERT INTO Votes (user_id, discussion_item_id, upvote, last_vote_date)
+VALUES (2, 9002, TRUE, NOW());
+SET @r2 := fn_CalculateUserReputation(1) - @base;
+
+UPDATE Votes SET upvote = FALSE WHERE user_id = 3 AND discussion_item_id = 9001;
+SET @r3 := fn_CalculateUserReputation(1) - @base;
+
+DELETE FROM Votes WHERE user_id = 2 AND discussion_item_id = 9002;
+SET @r4 := fn_CalculateUserReputation(1) - @base;
+
+SET @forum_item := (SELECT id FROM DiscussionItem WHERE type = 'FORUM' LIMIT 1);
+INSERT INTO Votes (user_id, discussion_item_id, upvote, last_vote_date)
+VALUES (13, @forum_item, TRUE, NOW());
+SET @r5 := fn_CalculateUserReputation(1) - @base;
+
+INSERT INTO Votes (user_id, discussion_item_id, upvote, last_vote_date)
+VALUES (1, 9001, TRUE, NOW());
+SET @r6 := fn_CalculateUserReputation(1) - @base;
+
+ROLLBACK;
+
+SELECT 'T0: chua co du lieu test'        AS test_name, @r0 AS actual, 0  AS expected, IF(@r0 = 0,  'PASS','FAIL') AS verdict
+UNION ALL
+SELECT 'T1: 2 up + 1 down tren post',                  @r1,         1,  IF(@r1 = 1,  'PASS','FAIL')
+UNION ALL
+SELECT 'T2: upvote tren comment',                      @r2,         2,  IF(@r2 = 2,  'PASS','FAIL')
+UNION ALL
+SELECT 'T3: doi up -> down',                           @r3,         0,  IF(@r3 = 0,  'PASS','FAIL')
+UNION ALL
+SELECT 'T4: xoa vote',                                 @r4,         -1, IF(@r4 = -1, 'PASS','FAIL')
+UNION ALL
+SELECT 'T5: vote tren forum khong tinh',               @r5,         -1, IF(@r5 = -1, 'PASS','FAIL')
+UNION ALL
+SELECT 'T6: self-upvote',                              @r6,         0,  IF(@r6 = 0,  'PASS','FAIL')
+UNION ALL
+SELECT 'T7: user khong ton tai',                       @r7,         0,  IF(@r7 = 0,  'PASS','FAIL');
+>>>>>>> Stashed changes
