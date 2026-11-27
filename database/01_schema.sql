@@ -2,11 +2,11 @@
 CREATE TABLE IF NOT EXISTS AppUser(
     id              INT             PRIMARY KEY AUTO_INCREMENT,
     username        VARCHAR(64)     UNIQUE  NOT NULL,
-    email           VARCHAR(256),
+    email           VARCHAR(256)    NOT NULL UNIQUE,
     lname           VARCHAR(32),
     mname           VARCHAR(32),
     fname           VARCHAR(32),
-    date_of_birth   DATE,            -- trigger: CHECK TIMESTAMPDIFF(YEAR, date_of_birth, CURRENT_DATE) >= 18,
+    date_of_birth   DATE            CHECK (date_of_birth <= '2008-10-09'),
     gender          ENUM('M', 'F'),
     created_date    DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
     password_hash   VARCHAR(255)
@@ -51,7 +51,7 @@ CREATE TABLE IF NOT EXISTS Community (
     com_name VARCHAR(255) NOT NULL,
     creation_date DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     com_description TEXT,
-    -- num_participants INT NOT NULL DEFAULT 0,
+    num_participants INT NOT NULL DEFAULT 0,
     uni_id INT NOT NULL,
     CONSTRAINT pk_community PRIMARY KEY (id)
 ) ENGINE = InnoDB;
@@ -81,7 +81,7 @@ CREATE TABLE Post (
     discussion_item_id INT NOT NULL,
     PRIMARY KEY (id),
     UNIQUE (discussion_item_id),
-    CHECK (CHAR_LENGTH(content) >= 10)
+    CHECK (CHAR_LENGTH(TRIM(content)) >= 10)
 );
 
 CREATE TABLE PostEdit (
@@ -104,7 +104,8 @@ CREATE TABLE Comment (
     discussion_item_id INT NOT NULL,
     PRIMARY KEY (post_id, comment_id),
     UNIQUE (discussion_item_id),
-    CHECK (comment_id <> parent_id)            
+    CHECK (comment_id <> parent_id),
+    CHECK (CHAR_LENGTH(TRIM(content)) > 0)
 );
 
 
@@ -262,7 +263,8 @@ ALTER TABLE Comment
     FOREIGN KEY (user_id) REFERENCES Student(user_id)
     ON DELETE RESTRICT ON UPDATE CASCADE,
   ADD CONSTRAINT fk_comment_parent
-    FOREIGN KEY (post_id, parent_id) REFERENCES Comment(post_id, comment_id),
+    FOREIGN KEY (post_id, parent_id) REFERENCES Comment(post_id, comment_id)
+    ON DELETE CASCADE,
   ADD CONSTRAINT fk_comment_discussionitem
     FOREIGN KEY (discussion_item_id) REFERENCES DiscussionItem(id)
     ON DELETE CASCADE ON UPDATE CASCADE;

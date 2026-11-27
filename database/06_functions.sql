@@ -1,25 +1,89 @@
-SET NAMES utf8mb4;
+-- MỤC 2.4: HÀM TÍNH TOÁN NGHIỆP VỤ (CURSOR + LOOP + IF + VALIDATE)
 
+DROP FUNCTION IF EXISTS fn_CheckStudentModerationEligibility;
 DROP FUNCTION IF EXISTS fn_CalculateUserReputation;
 
+DELIMITER //
+
+-- =====================================================================
+-- 1. Tính điểm uy tín của người dùng (CURSOR + LOOP + IF + Validate)
+--    - Upvote trên bài viết/bình luận: +10 điểm
+--    - Downvote trên bài viết/bình luận: -2 điểm
+--    - Bài viết có >= 5 bình luận hữu ích (>= 1 upvote): thưởng +15 điểm
+-- =====================================================================
 CREATE FUNCTION fn_CalculateUserReputation(p_user_id INT)
 RETURNS INT
 READS SQL DATA
-RETURN (
-    SELECT COALESCE(SUM(CASE WHEN v.upvote = 1 THEN 1 ELSE -1 END), 0)
-      FROM Votes v
-     WHERE v.discussion_item_id IN (
-              SELECT p.discussion_item_id
-                FROM Post p
-               WHERE p.user_id = p_user_id
-              UNION
-              SELECT c.discussion_item_id
-                FROM Comment c
-               WHERE c.user_id = p_user_id
-           )
-);
+BEGIN
+    DECLARE v_done            BOOLEAN DEFAULT FALSE;
+    DECLARE v_item_id         INT;
+    DECLARE v_item_type       VARCHAR(10);
+    DECLARE v_post_id         INT;
+    DECLARE v_upvotes         INT DEFAULT 0;
+    DECLARE v_downvotes       INT DEFAULT 0;
+    DECLARE v_useful_comments INT DEFAULT 0;
+    DECLARE v_reputation      INT DEFAULT 0;
 
-DELIMITER //
+    DECLARE cur_items CURSOR FOR
+        SELECT p.discussion_item_id, 'POST' AS item_type, p.id AS ref_post_id
+          FROM Post p
+         WHERE p.user_id = p_user_id
+        UNION ALL
+        SELECT c.discussion_item_id, 'COMMENT' AS item_type, NULL AS ref_post_id
+          FROM Comment c
+         WHERE c.user_id = p_user_id;
+
+    DECLARE CONTINUE HANDLER FOR NOT FOUND SET v_done = TRUE;
+
+    IF p_user_id IS NULL THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'Lỗi tham số: Mã người dùng không được để trống!';
+    END IF;
+
+    IF NOT EXISTS (SELECT 1 FROM AppUser WHERE id = p_user_id) THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'Lỗi tham số: Người dùng không tồn tại trong hệ thống!';
+    END IF;
+
+    OPEN cur_items;
+
+    read_loop: LOOP
+        FETCH cur_items INTO v_item_id, v_item_type, v_post_id;
+        IF v_done THEN
+            LEAVE read_loop;
+        END IF;
+
+        SELECT COALESCE(SUM(upvote = TRUE), 0),
+               COALESCE(SUM(upvote = FALSE), 0)
+          INTO v_upvotes, v_downvotes
+          FROM Votes
+         WHERE discussion_item_id = v_item_id;
+
+        SET v_reputation = v_reputation + (v_upvotes * 10) - (v_downvotes * 2);
+
+        IF v_item_type = 'POST' THEN
+            SELECT COUNT(DISTINCT c.comment_id)
+              INTO v_useful_comments
+              FROM Comment c
+              JOIN Votes v ON v.discussion_item_id = c.discussion_item_id
+             WHERE c.post_id = v_post_id
+               AND v.upvote = TRUE;
+
+            IF v_useful_comments >= 5 THEN
+                SET v_reputation = v_reputation + 15;
+            END IF;
+        END IF;
+    END LOOP;
+
+    CLOSE cur_items;
+
+    RETURN v_reputation;
+END //
+
+-- =====================================================================
+-- 2. Kiểm tra tư cách làm Forum Moderator của sinh viên trong cộng đồng
+--    (Validate + IF + CURSOR + LOOP + gọi fn_CalculateUserReputation)
+-- =====================================================================
 CREATE FUNCTION fn_CheckStudentModerationEligibility(p_user_id INT, p_comm_id INT)
 RETURNS BOOLEAN
 READS SQL DATA
@@ -59,7 +123,7 @@ BEGIN
         RETURN FALSE;
     END IF;
 
-    -- (b) Duyệt bài viết, đếm bài tương tác cao
+    -- (b) Duyệt bài viết, đếm bài tương tác cao (>= 2 upvote)
     OPEN cur_posts;
 
     read_loop: LOOP
@@ -79,7 +143,7 @@ BEGIN
 
     CLOSE cur_posts;
 
-    -- (b) + (c)
+    -- (b) + (c) >= 2 bài tương tác cao và uy tín >= 30
     IF v_high_posts >= 2 AND fn_CalculateUserReputation(p_user_id) >= 30 THEN
         RETURN TRUE;
     END IF;

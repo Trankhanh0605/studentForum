@@ -1,7 +1,8 @@
 import { useState, useEffect, useRef } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import AppLayout from '../components/AppLayout';
-import { DEMO_USERS, UNIVERSITIES, communityService } from '../services/api';
+import ErrorAlert from '../components/ErrorAlert';
+import { DEMO_USERS, UNIVERSITIES, communityService, extractApiError } from '../services/api';
 import { uiStore } from '../services/mockUiStore';
 
 function statusBadgeStyle(status) {
@@ -21,6 +22,10 @@ export default function CommunityAdminPage() {
     uiStore.getCommunityMemberIds(1).map((uid) => ({ user_id: uid }))
   );
   const [notice, setNotice] = useState('');
+  const [error, setError] = useState('');
+  const [busyId, setBusyId] = useState(null);
+  const [dbForumKeys, setDbForumKeys] = useState(() => new Set());
+  const [forumsChecked, setForumsChecked] = useState(false);
 
   // Đồng bộ danh sách đề xuất từ ProposeForumPage và danh sách thành viên qua sf_ui_store_changed
   useEffect(() => {
@@ -34,6 +39,36 @@ export default function CommunityAdminPage() {
       if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
     };
   }, []);
+
+  useEffect(() => {
+    let alive = true;
+    const commIds = Array.from(
+      new Set(requests.map((r) => Number(r.comm_id) || 1).filter((id) => id > 0))
+    );
+    Promise.allSettled(
+      commIds.map((cid) =>
+        communityService.getForums(cid).then((rows) => ({ cid, rows }))
+      )
+    ).then((results) => {
+      if (!alive) return;
+      const keys = new Set();
+      for (const res of results) {
+        if (res.status === 'fulfilled' && Array.isArray(res.value.rows)) {
+          const { cid, rows } = res.value;
+          for (const f of rows) {
+            if (f.forum_name) {
+              keys.add(`${cid}::${String(f.forum_name).trim().toLowerCase()}`);
+            }
+          }
+        }
+      }
+      setDbForumKeys(keys);
+      setForumsChecked(true);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [requests]);
 
   useEffect(() => {
     if (activeTab === 'members') {
@@ -52,17 +87,48 @@ export default function CommunityAdminPage() {
     }
   }, [activeTab]);
 
-  // Duyệt / từ chối đề xuất tạo Forum và phản ánh tức thời sang mục My requests của sinh viên
-  const handleDecision = (req, nextStatus) => {
-    const updated = uiStore.updateForumRequestStatus(req.id, nextStatus);
-    setRequests(updated);
+  const showNotice = (msg) => {
     if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
-    setNotice(
-      nextStatus === 'Approved'
-        ? `Đã phê duyệt diễn đàn "${req.forum_name}".`
-        : `Đã từ chối đề xuất "${req.forum_name}" (không thể chỉnh sửa hoặc gửi lại).`
-    );
+    setNotice(msg);
     noticeTimerRef.current = setTimeout(() => setNotice(''), 4000);
+  };
+
+  // Duyệt / từ chối đề xuất tạo Forum; khi Approve thì ghi thật vào MySQL (DiscussionItem + Forum + Manage)
+  const handleDecision = async (req, nextStatus) => {
+    setError('');
+    if (nextStatus === 'Rejected') {
+      const updated = uiStore.updateForumRequestStatus(req.id, 'Rejected');
+      setRequests(updated);
+      showNotice(`Đã từ chối đề xuất "${req.forum_name}" (không thể chỉnh sửa hoặc gửi lại).`);
+      return;
+    }
+
+    const cid = Number(req.comm_id) || 1;
+    const key = `${cid}::${String(req.forum_name || '').trim().toLowerCase()}`;
+    setBusyId(req.id);
+    try {
+      await communityService.createForum(cid, {
+        forum_name: req.forum_name,
+        description: req.description,
+        proposer_user_id: req.author_user_id,
+        proposer_username: req.author_username,
+      });
+      const updated = uiStore.updateForumRequestStatus(req.id, 'Approved', { syncedToDb: true });
+      setRequests(updated);
+      setDbForumKeys((prev) => new Set(prev).add(key));
+      showNotice(`Đã phê duyệt và lưu diễn đàn "${req.forum_name}" vào MySQL.`);
+    } catch (err) {
+      if (err?.response?.status === 409) {
+        const updated = uiStore.updateForumRequestStatus(req.id, 'Approved', { syncedToDb: true });
+        setRequests(updated);
+        setDbForumKeys((prev) => new Set(prev).add(key));
+        showNotice(`Diễn đàn "${req.forum_name}" đã có trong MySQL — đã đồng bộ trạng thái.`);
+      } else {
+        setError(extractApiError(err, 'Không thể tạo diễn đàn mới trong MySQL.'));
+      }
+    } finally {
+      setBusyId(null);
+    }
   };
 
   const sidebarActiveKey =
@@ -104,10 +170,19 @@ export default function CommunityAdminPage() {
                   {notice}
                 </div>
               )}
+              <div className="mt-4">
+                <ErrorAlert error={error} onClose={() => setError('')} />
+              </div>
 
               <div className="mt-5 space-y-4">
                 {requests.map((req) => {
                   const isPending = req.status === 'Pending';
+                  const cid = Number(req.comm_id) || 1;
+                  const forumKey = `${cid}::${String(req.forum_name || '').trim().toLowerCase()}`;
+                  const inDb = dbForumKeys.has(forumKey);
+                  const needsSync = forumsChecked && req.status === 'Approved' && !inDb;
+                  const isBusy = busyId === req.id;
+
                   return (
                     <article
                       key={req.id}
@@ -125,7 +200,7 @@ export default function CommunityAdminPage() {
                           {req.description}
                         </p>
 
-                        <div className="mt-4">
+                        <div className="mt-4 flex flex-wrap items-center gap-2">
                           <span
                             className={`inline-block px-3.5 py-1 rounded-full text-[11px] font-semibold ${statusBadgeStyle(
                               req.status
@@ -133,22 +208,42 @@ export default function CommunityAdminPage() {
                           >
                             {req.status}
                           </span>
+                          {req.status === 'Approved' && inDb && (
+                            <span className="inline-block px-2.5 py-1 rounded-full text-[10px] font-semibold bg-[#eaf3f9] text-[#2e6f9f]">
+                              Saved in MySQL
+                            </span>
+                          )}
+                          {needsSync && (
+                            <span className="inline-block px-2.5 py-1 rounded-full text-[10px] font-semibold bg-[#fff4df] text-[#b7791f]">
+                              Not in MySQL yet
+                            </span>
+                          )}
                         </div>
                       </div>
 
                       <div className="shrink-0">
                         <div className="flex items-center gap-2.5">
+                          {needsSync && (
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => handleDecision(req, 'Approved')}
+                              className="bg-[#4d8dba] hover:bg-[#3f79a2] disabled:opacity-55 text-white text-[12px] font-semibold rounded-[8px] px-4 py-2.5 inline-flex items-center justify-center text-center transition cursor-pointer"
+                            >
+                              {isBusy ? 'Syncing...' : 'Sync to DB'}
+                            </button>
+                          )}
                           <button
                             type="button"
-                            disabled={!isPending}
+                            disabled={!isPending || isBusy}
                             onClick={() => handleDecision(req, 'Approved')}
                             className="bg-[#16856b] hover:bg-[#126e58] disabled:opacity-45 disabled:cursor-not-allowed text-white text-[12px] font-semibold rounded-[8px] px-5 py-2.5 min-w-[104px] inline-flex items-center justify-center text-center transition cursor-pointer"
                           >
-                            Approve
+                            {isBusy && isPending ? 'Saving...' : 'Approve'}
                           </button>
                           <button
                             type="button"
-                            disabled={!isPending}
+                            disabled={!isPending || isBusy}
                             onClick={() => handleDecision(req, 'Rejected')}
                             className="bg-white hover:bg-[#fde8e8]/60 disabled:opacity-45 disabled:cursor-not-allowed border border-[#e1e8ef] text-[#c04b4b] text-[12px] font-semibold rounded-[8px] px-5 py-2.5 min-w-[96px] inline-flex items-center justify-center text-center transition cursor-pointer"
                           >

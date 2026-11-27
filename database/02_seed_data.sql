@@ -407,3 +407,12 @@ INSERT INTO Notification (id, content, noti_date, read_status, discussion_item_i
   (13, 'huy.pham đã bình luận bài viết của bạn',               '2026-10-18 20:00:00', FALSE, 108, 6),
   (14, 'bao.nguyen đã bình luận bài viết của bạn',             '2026-10-20 15:00:00', TRUE,  110, 8),
   (15, 'thu.le đã bình luận bài viết của bạn',                 '2026-11-08 11:00:00', FALSE, 115, 10);
+
+
+-- ---------------------------------------------------------------------
+-- Đồng bộ thuộc tính dẫn xuất Community.num_participants sau khi nạp seed
+-- ---------------------------------------------------------------------
+UPDATE Community c
+SET num_participants = (
+    SELECT COUNT(*) FROM MemberOf m WHERE m.comm_id = c.id
+);

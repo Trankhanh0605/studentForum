@@ -8,6 +8,7 @@ const { pool } = require('../config/db');
 // - POST /tags
 // - GET /communities
 // - GET /communities/:comm_id/forums
+// - POST /communities/:comm_id/forums
 // - GET /communities/:comm_id/members
 // - POST /communities/:comm_id/join
 // - DELETE /communities/:comm_id/leave
@@ -340,6 +341,130 @@ router.delete('/communities/:comm_id/leave', async (req, res, next) => {
         message: 'Rời khỏi cộng đồng thành công!'
       }
     });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * POST /api/communities/:comm_id/forums
+ * Creates a new DiscussionItem ('FORUM') + Forum row and assigns proposer to Manage if Student.
+ */
+router.post('/communities/:comm_id/forums', async (req, res, next) => {
+  try {
+    const commId = parsePositiveInt(req.params.comm_id);
+    if (!commId) {
+      return res.status(400).json({
+        success: false,
+        error: 'Invalid path param: comm_id'
+      });
+    }
+
+    const { forum_name, description, proposer_user_id, proposer_username } = req.body || {};
+    const trimmedName = typeof forum_name === 'string' ? forum_name.trim() : '';
+    if (trimmedName.length < 3 || trimmedName.length > 150) {
+      return res.status(400).json({
+        success: false,
+        error: 'Missing or invalid required field: forum_name'
+      });
+    }
+
+    const trimmedDesc =
+      typeof description === 'string' && description.trim() ? description.trim() : null;
+
+    const [communities] = await pool.query(
+      'SELECT id FROM Community WHERE id = ?',
+      [commId]
+    );
+    if (!communities || communities.length === 0) {
+      return res.status(404).json({
+        success: false,
+        error: 'Cộng đồng không tồn tại.'
+      });
+    }
+
+    const [existing] = await pool.query(
+      'SELECT forum_name FROM Forum WHERE comm_id = ? AND forum_name = ?',
+      [commId, trimmedName]
+    );
+    if (existing && existing.length > 0) {
+      return res.status(409).json({
+        success: false,
+        error: 'Diễn đàn này đã tồn tại trong cộng đồng.'
+      });
+    }
+
+    let studentUserId = null;
+    const proposerId = parsePositiveInt(proposer_user_id);
+    if (proposerId) {
+      const [stuRows] = await pool.query(
+        'SELECT user_id FROM Student WHERE user_id = ?',
+        [proposerId]
+      );
+      if (stuRows && stuRows.length > 0) {
+        studentUserId = stuRows[0].user_id;
+      }
+    } else if (typeof proposer_username === 'string' && proposer_username.trim()) {
+      const [stuRows] = await pool.query(
+        `SELECT s.user_id
+           FROM Student s
+           JOIN AppUser u ON u.id = s.user_id
+          WHERE u.username = ?`,
+        [proposer_username.trim()]
+      );
+      if (stuRows && stuRows.length > 0) {
+        studentUserId = stuRows[0].user_id;
+      }
+    }
+
+    const conn = await pool.getConnection();
+    try {
+      await conn.beginTransaction();
+
+      const [diResult] = await conn.query(
+        "INSERT INTO DiscussionItem (type) VALUES ('FORUM')"
+      );
+      const discussionItemId = diResult.insertId;
+
+      await conn.query(
+        'INSERT INTO Forum (comm_id, forum_name, description, discussion_item_id) VALUES (?, ?, ?, ?)',
+        [commId, trimmedName, trimmedDesc, discussionItemId]
+      );
+
+      if (studentUserId) {
+        await conn.query(
+          'INSERT IGNORE INTO Manage (user_id, comm_id, forum_name) VALUES (?, ?, ?)',
+          [studentUserId, commId, trimmedName]
+        );
+      }
+
+      await conn.commit();
+
+      return res.status(201).json({
+        success: true,
+        data: {
+          comm_id: commId,
+          forum_name: trimmedName,
+          description: trimmedDesc,
+          discussion_item_id: discussionItemId,
+          manager_user_id: studentUserId,
+          message: 'Tạo diễn đàn mới thành công!'
+        }
+      });
+    } catch (err) {
+      await conn.rollback();
+      if (err.code === 'ER_DUP_ENTRY') {
+        return res.status(409).json({
+          success: false,
+          error: 'Diễn đàn này đã tồn tại trong cộng đồng.'
+        });
+      }
+      return next(err);
+    } finally {
+      if (conn && typeof conn.release === 'function') {
+        conn.release();
+      }
+    }
   } catch (err) {
     return next(err);
   }

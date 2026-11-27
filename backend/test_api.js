@@ -32,7 +32,7 @@ const mockCommunities = [
   { comm_id: 4, com_name: 'UEH Community', com_description: 'Cộng đồng Kinh tế', creation_date: '2026-08-18T08:00:00', num_participants: 1, uni_id: 4 }
 ];
 
-const mockForums = [
+const initialForums = [
   { comm_id: 1, forum_name: 'Hỏi đáp học tập', description: 'Diễn đàn hỏi đáp các vấn đề học tập', creation_date: '2026-08-20T10:00:00' },
   { comm_id: 1, forum_name: 'Góc giải trí', description: 'Chia sẻ tin tức, giải trí', creation_date: '2026-08-21T08:00:00' },
   { comm_id: 2, forum_name: 'HUTECH Chung', description: 'Góc thảo luận chung HUTECH', creation_date: '2026-08-22T08:00:00' },
@@ -211,6 +211,8 @@ const initialCommentEdit = [
 ];
 
 let mockTags = [];
+let mockForums = [];
+let mockManage = [];
 let mockPosts = [];
 let mockMemberOf = [];
 let mockComments = [];
@@ -225,6 +227,8 @@ let customConnOverride = null;
 
 function resetMockState() {
   mockTags = initialTags.map((t) => ({ ...t }));
+  mockForums = initialForums.map((f) => ({ ...f }));
+  mockManage = [];
   mockPosts = initialPosts.map((p) => ({ ...p }));
   mockMemberOf = initialMemberOf.map((m) => ({ ...m }));
   mockComments = initialComments.map((c) => ({ ...c }));
@@ -273,10 +277,16 @@ function handleMockQuery(sql, params = []) {
     return user ? [[user]] : [[]];
   }
 
-  // 5. Student by user_id
+  // 5. Student by user_id or username
   if (normalizedSql.includes('FROM Student WHERE user_id = ?')) {
     const stu = mockStudents.find((s) => s.user_id === Number(params[0]));
     return stu ? [[stu]] : [[]];
+  }
+  if (normalizedSql.includes('FROM Student s JOIN AppUser u') && normalizedSql.includes('WHERE u.username = ?')) {
+    const uname = String(params[0] || '').trim().toLowerCase();
+    const usr = mockUsers.find((u) => u.username.toLowerCase() === uname);
+    const stu = usr ? mockStudents.find((s) => s.user_id === usr.id) : null;
+    return stu ? [[{ user_id: stu.user_id }]] : [[]];
   }
 
   // 6. CommunityAdmin by user_id
@@ -412,9 +422,35 @@ function handleMockQuery(sql, params = []) {
     return [mockCommunities];
   }
 
-  // 13. Forums
+  // 13. Forums & Manage
+  if (normalizedSql.includes('SELECT forum_name FROM Forum WHERE comm_id = ? AND forum_name = ?')) {
+    const cid = Number(params[0]);
+    const fname = String(params[1] || '').toLowerCase();
+    const found = mockForums.find((f) => f.comm_id === cid && f.forum_name.toLowerCase() === fname);
+    return found ? [[{ forum_name: found.forum_name }]] : [[]];
+  }
+
   if (normalizedSql.includes('FROM Forum WHERE comm_id = ?')) {
     return [mockForums.filter((f) => f.comm_id === Number(params[0]))];
+  }
+
+  if (normalizedSql.startsWith('INSERT INTO Forum')) {
+    const [cid, fname, desc] = params;
+    mockForums.push({
+      comm_id: Number(cid),
+      forum_name: fname,
+      description: desc ?? null,
+      creation_date: new Date().toISOString()
+    });
+    return [{ affectedRows: 1 }];
+  }
+
+  if (normalizedSql.startsWith('INSERT IGNORE INTO Manage')) {
+    const [uid, cid, fname] = params;
+    if (!mockManage.some((m) => m.user_id === Number(uid) && m.comm_id === Number(cid) && m.forum_name === fname)) {
+      mockManage.push({ user_id: Number(uid), comm_id: Number(cid), forum_name: fname });
+    }
+    return [{ affectedRows: 1 }];
   }
 
   // 14. Votes mutations & queries
@@ -1158,6 +1194,50 @@ function assertEqual(actual, expected, message) {
       const membersRes = await request('/api/communities/2/members');
       assertEqual(membersRes.status, 200);
       assert(!membersRes.body.data.some((m) => m.user_id === 4), 'user 4 should be removed from community 2');
+    });
+
+    await runTest('3.10. POST /api/communities/:comm_id/forums creates new forum and assigns proposer to Manage (201)', async () => {
+      const res = await request('/api/communities/3/forums', {
+        method: 'POST',
+        body: JSON.stringify({
+          forum_name: 'Võ thuật UIT',
+          description: 'Forum dành cho sinh viên yêu thích bộ môn võ',
+          proposer_username: 'anh.tran'
+        })
+      });
+      assertEqual(res.status, 201);
+      assertEqual(res.body.success, true);
+      assertEqual(res.body.data.comm_id, 3);
+      assertEqual(res.body.data.forum_name, 'Võ thuật UIT');
+      assertEqual(res.body.data.manager_user_id, 4);
+
+      const listRes = await request('/api/communities/3/forums');
+      assertEqual(listRes.status, 200);
+      assert(listRes.body.data.some((f) => f.forum_name === 'Võ thuật UIT'), 'new forum should appear in GET /forums');
+    });
+
+    await runTest('3.11. POST /api/communities/:comm_id/forums rejects duplicate forum name (409)', async () => {
+      const res = await request('/api/communities/1/forums', {
+        method: 'POST',
+        body: JSON.stringify({
+          forum_name: 'Hỏi đáp học tập',
+          description: 'Trùng tên forum hiện có'
+        })
+      });
+      assertEqual(res.status, 409);
+      assertEqual(res.body.success, false);
+    });
+
+    await runTest('3.12. POST /api/communities/:comm_id/forums returns 404 when community does not exist', async () => {
+      const res = await request('/api/communities/999/forums', {
+        method: 'POST',
+        body: JSON.stringify({
+          forum_name: 'Forum Mới',
+          description: 'Mô tả hợp lệ'
+        })
+      });
+      assertEqual(res.status, 404);
+      assertEqual(res.body.success, false);
     });
 
     // -------------------------------------------------------------

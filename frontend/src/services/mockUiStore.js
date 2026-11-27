@@ -169,9 +169,9 @@ export const uiStore = {
     save(KEYS.FORUM_REQUESTS, next);
     return next;
   },
-  updateForumRequestStatus: (id, status) => {
+  updateForumRequestStatus: (id, status, extra = {}) => {
     const list = load(KEYS.FORUM_REQUESTS, DEFAULT_FORUM_REQUESTS);
-    const next = list.map((item) => (item.id === id ? { ...item, status } : item));
+    const next = list.map((item) => (item.id === id ? { ...item, status, ...extra } : item));
     save(KEYS.FORUM_REQUESTS, next);
     return next;
   },

@@ -197,6 +197,15 @@ export const communityService = {
     const res = await api.get(`/communities/${commId}/forums`);
     return res.data.data || [];
   },
+  createForum: async (commId, { forum_name, description, proposer_user_id, proposer_username }) => {
+    const res = await api.post(`/communities/${commId}/forums`, {
+      forum_name,
+      description,
+      proposer_user_id,
+      proposer_username,
+    });
+    return res.data;
+  },
   // meta.js currently implements GET /tags, /communities, /communities/:id/forums.
   // For /members, /join, /leave we call the real endpoint first and fall back to uiStore only if 404.
   getMembers: async (commId) => {

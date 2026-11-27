@@ -141,6 +141,7 @@ export default function ProposeForumPage() {
       forum_name: name,
       description: description.trim(),
       proposed_by: 'student',
+      author_user_id: currentUser?.user_id || null,
       author_username: currentUser?.username || 'khanh.tran',
     });
     setForumName('');
