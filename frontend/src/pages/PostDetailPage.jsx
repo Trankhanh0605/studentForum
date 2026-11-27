@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
-import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Heart, PencilLine, Trash2 } from 'lucide-react';
 import AppLayout from '../components/AppLayout';
 import ErrorAlert from '../components/ErrorAlert';
 import PostFormModal from '../components/PostFormModal';
 import ConfirmModal from '../components/ConfirmModal';
 import {
-  communityService,
+  extractApiError,
   getCurrentSession,
   postService,
 } from '../services/api';
@@ -19,13 +19,29 @@ const FALLBACK_POST = {
   forum_name: 'Computer Science',
   author_fullname: 'Tran Khanh',
   author_username: 'khanh.tran',
-  created_time_label: '2 hours ago',
+  created_time: '2026-10-08T10:00:00Z',
   title: 'How should I structure a full-stack project?',
   body: 'Our team is building a student forum and I want a clean separation between the frontend, backend API, and database. How do you recommend structuring the repository and team workflow?',
   content:
     'How should I structure a full-stack project?\n\nOur team is building a student forum and I want a clean separation between the frontend, backend API, and database. How do you recommend structuring the repository and team workflow?',
   tags: ['Web Development', 'Database', 'Team Project'],
-  base_votes: 24,
+  votes_count: 24,
+  upvotes: 24,
+  downvotes: 0,
+  user_vote: 0,
+  edit_count: 0,
+};
+
+const formatDateTime = (value) => {
+  if (!value) return '';
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return String(value);
+  const dd = String(d.getDate()).padStart(2, '0');
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const yyyy = d.getFullYear();
+  const hh = String(d.getHours()).padStart(2, '0');
+  const min = String(d.getMinutes()).padStart(2, '0');
+  return `${dd}/${mm}/${yyyy} ${hh}:${min}`;
 };
 
 const splitContent = (post) => {
@@ -47,49 +63,39 @@ const splitContent = (post) => {
 };
 
 const getPostTags = (post) => {
-  if (!post) return ['Web Development', 'Database', 'Team Project'];
-  if (Array.isArray(post.tags) && post.tags.length > 0) return post.tags;
-  if (typeof post.tags === 'string' && post.tags.trim()) {
-    return post.tags.split(',').map((s) => s.trim());
+  if (!post) return [];
+  if (Array.isArray(post.tags)) {
+    return post.tags
+      .map((t) => (typeof t === 'string' ? t : t?.tag_name || ''))
+      .filter(Boolean);
   }
-  return ['Web Development', 'Database', 'Team Project'];
+  if (typeof post.tags === 'string' && post.tags.trim()) {
+    return post.tags
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+  }
+  return [];
 };
 
-const readStore = (postId, version) => ({
+const readSubscriptions = (version) => ({
   v: version,
-  comments: uiStore.getComments(postId),
-  votes: uiStore.getVotes(),
   subscriptions: uiStore.getSubscriptions(),
 });
 
-async function findPost(postId, hintCommId) {
-  const id = Number(postId);
-  if (hintCommId) {
-    const rows = await postService.searchPosts({ comm_id: hintCommId });
-    const hit = rows.find((r) => Number(r.post_id) === id);
-    if (hit) return { ...hit, comm_id: Number(hintCommId) };
-  }
-  const communities = await communityService.getAll();
-  const results = await Promise.all(
-    communities.map((c) =>
-      postService
-        .searchPosts({ comm_id: c.comm_id })
-        .then((rows) => rows.map((r) => ({ ...r, comm_id: Number(c.comm_id) })))
-        .catch(() => [])
-    )
-  );
-  return results.flat().find((r) => Number(r.post_id) === id) || null;
-}
-
 export default function PostDetailPage() {
   const { postId } = useParams();
-  const location = useLocation();
   const navigate = useNavigate();
-  const hintCommId = location.state?.comm_id;
 
   const [currentUser, setCurrentUser] = useState(getCurrentSession());
   const [version, setVersion] = useState(0);
-  const [post, setPost] = useState(FALLBACK_POST);
+  const [post, setPost] = useState(null);
+  const [loadedPostKey, setLoadedPostKey] = useState('');
+  const [comments, setComments] = useState([]);
+  const [loadedCommentsKey, setLoadedCommentsKey] = useState('');
+  const [commentSort, setCommentSort] = useState('upvotes');
+  const [commentSubmitting, setCommentSubmitting] = useState(false);
+  const [voting, setVoting] = useState(false);
   const [error, setError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
   const [notice, setNotice] = useState('');
@@ -98,6 +104,10 @@ export default function PostDetailPage() {
   const [replyTo, setReplyTo] = useState(null);
   const [showEdit, setShowEdit] = useState(false);
   const [showDelete, setShowDelete] = useState(false);
+
+  const loadKey = `${postId}:${currentUser?.user_id ?? ''}:${reloadKey}`;
+  const postLoading = loadedPostKey !== loadKey;
+  const commentsLoading = loadedCommentsKey !== loadKey;
 
   useEffect(() => {
     const syncSession = () => setCurrentUser(getCurrentSession());
@@ -112,83 +122,175 @@ export default function PostDetailPage() {
 
   useEffect(() => {
     let alive = true;
-    findPost(postId, hintCommId)
-      .then((found) => {
-        if (!alive) return;
-        if (found) {
-          setPost(found);
-        } else {
-          setPost({ ...FALLBACK_POST, post_id: Number(postId) || 1 });
-        }
-      })
-      .catch(() => {
-        if (!alive) return;
-        setPost({ ...FALLBACK_POST, post_id: Number(postId) || 1 });
-      });
+    Promise.resolve().then(() => {
+      if (!alive) return;
+      setReplyTo(null);
+      setError('');
+    });
     return () => {
       alive = false;
     };
-  }, [postId, hintCommId, reloadKey]);
+  }, [postId]);
 
-  const { comments, votes, subscriptions } = readStore(postId, version);
-  const voteKey = `post:${postId}`;
-  const myVote = votes[voteKey] || 0;
-  const baseVotes = post?.base_votes ?? 24;
-  const displayVotes = baseVotes + myVote;
+  useEffect(() => {
+    let alive = true;
+
+    postService
+      .getPostDetail(postId, currentUser?.user_id)
+      .then((data) => {
+        if (!alive) return;
+        setPost(data || null);
+        setError('');
+      })
+      .catch((err) => {
+        if (!alive) return;
+        if (!err?.response) {
+          setPost({ ...FALLBACK_POST, post_id: Number(postId) || 1 });
+        } else {
+          setPost(null);
+        }
+        setError(extractApiError(err));
+      })
+      .finally(() => {
+        if (alive) setLoadedPostKey(loadKey);
+      });
+
+    postService
+      .getComments(postId)
+      .then((rows) => {
+        if (!alive) return;
+        setComments(Array.isArray(rows) ? rows : []);
+      })
+      .catch((err) => {
+        if (!alive) return;
+        setComments([]);
+        if (err?.response?.status !== 404) {
+          setError((prev) => prev || extractApiError(err));
+        }
+      })
+      .finally(() => {
+        if (alive) setLoadedCommentsKey(loadKey);
+      });
+
+    return () => {
+      alive = false;
+    };
+  }, [postId, currentUser?.user_id, reloadKey, loadKey]);
+
+  const { subscriptions } = readSubscriptions(version);
+  const userVote = Number(post?.user_vote ?? 0);
+  const displayVotes = Number(post?.votes_count ?? 0);
 
   const forumKey = post ? `forum:${post.forum_name}` : 'forum:Computer Science';
   const postSubKey = `post:${postId}`;
   const forumSubscribed = subscriptions.includes(forumKey);
   const postSubscribed = subscriptions.includes(postSubKey);
 
-  const topLevel = comments
-    .filter((c) => !c.parentId)
-    .sort((a, b) => (b.upvotes || 0) - (a.upvotes || 0));
-  const repliesOf = (id) => comments.filter((c) => c.parentId === id);
+  const sortTopLevel = (list) => {
+    const arr = [...list];
+    if (commentSort === 'newest') {
+      return arr.sort((a, b) => new Date(b.created_date || 0) - new Date(a.created_date || 0));
+    }
+    if (commentSort === 'oldest') {
+      return arr.sort((a, b) => new Date(a.created_date || 0) - new Date(b.created_date || 0));
+    }
+    return arr.sort((a, b) => Number(b.upvotes ?? 0) - Number(a.upvotes ?? 0));
+  };
 
-  const handleAddComment = (e) => {
+  const topLevel = sortTopLevel(comments.filter((c) => c.parent_id == null));
+  const repliesOf = (id) =>
+    comments
+      .filter((c) => Number(c.parent_id) === Number(id))
+      .sort((a, b) => new Date(a.created_date || 0) - new Date(b.created_date || 0));
+
+  const handleVote = async (direction) => {
+    if (!post || voting) return;
+    setVoting(true);
+    setError('');
+    try {
+      const result = await postService.votePost(postId, {
+        user_id: currentUser?.user_id,
+        direction,
+      });
+      setPost((prev) =>
+        prev
+          ? {
+              ...prev,
+              votes_count: result?.votes_count ?? prev.votes_count,
+              upvotes: result?.upvotes ?? prev.upvotes,
+              downvotes: result?.downvotes ?? prev.downvotes,
+              user_vote: result?.user_vote ?? 0,
+            }
+          : prev
+      );
+    } catch (err) {
+      setError(extractApiError(err));
+    } finally {
+      setVoting(false);
+    }
+  };
+
+  const handleAddComment = async (e) => {
     e.preventDefault();
     const text = commentText.trim();
-    if (!text) return;
-    uiStore.addComment(postId, {
-      author: currentUser?.displayName || currentUser?.username || 'Tran Khanh',
-      content: text,
-      parentId: replyTo?.id || null,
-    });
-    setCommentText('');
-    setReplyTo(null);
+    if (!text || commentSubmitting) return;
+    setCommentSubmitting(true);
+    setError('');
+    try {
+      const created = await postService.createComment(postId, {
+        user_id: currentUser?.user_id,
+        content: text,
+        parent_id: replyTo?.comment_id ?? null,
+      });
+      if (created) {
+        setComments((prev) => [...prev, created]);
+      }
+      setCommentText('');
+      setReplyTo(null);
+    } catch (err) {
+      setError(extractApiError(err));
+    } finally {
+      setCommentSubmitting(false);
+    }
   };
 
   const card = 'bg-white border border-[#e1e8ef] rounded-[12px]';
   const { title, body } = splitContent(post);
   const tags = getPostTags(post);
-  const displayCommentCount = Math.max(8, comments.length + 6);
+  const indentClasses = ['', 'ml-6', 'ml-12', 'ml-16'];
 
-  const renderCommentCard = (c, isReply = false) => (
-    <div key={c.id} className="space-y-3">
-      <div className={`${card} p-4 ${isReply ? 'ml-8' : ''}`}>
-        <div className="text-[11px] font-semibold text-[#2e6f9f]">
-          {c.author} · {c.time}
+  const renderCommentCard = (c, depth = 0) => {
+    const indentClass = indentClasses[Math.min(depth, 3)];
+    const authorName = c.author_fullname || c.author_username || 'Unknown';
+    const createdLabel = formatDateTime(c.created_date);
+
+    return (
+      <div key={c.comment_id} className="space-y-3">
+        <div className={`${card} p-4 ${indentClass}`}>
+          <div className="text-[11px] font-semibold text-[#2e6f9f]">
+            {authorName}
+            {createdLabel ? ` · ${createdLabel}` : ''}
+          </div>
+          <p className="text-[12px] text-[#182433] leading-relaxed mt-1.5 whitespace-pre-line">
+            {c.content}
+          </p>
+          <div className="flex items-center gap-3 mt-3 text-[11px] text-[#667789] font-medium">
+            <span>▲ {c.upvotes ?? 0}</span>
+            <span>▼ {c.downvotes ?? 0}</span>
+            <button
+              type="button"
+              onClick={() => setReplyTo(c)}
+              className="hover:text-[#2e6f9f] cursor-pointer"
+            >
+              Reply
+            </button>
+            {Number(c.edit_count) > 0 && <span>Edited ({c.edit_count})</span>}
+          </div>
         </div>
-        <p className="text-[12px] text-[#182433] leading-relaxed mt-1.5 whitespace-pre-line">
-          {c.content}
-        </p>
-        <div className="flex items-center gap-3 mt-3 text-[11px] text-[#667789] font-medium">
-          <span>▲ {c.upvotes || 0}</span>
-          <span>▼</span>
-          <button
-            type="button"
-            onClick={() => setReplyTo(c)}
-            className="hover:text-[#2e6f9f] cursor-pointer"
-          >
-            Reply
-          </button>
-          {c.edited && <span>Edit history</span>}
-        </div>
+        {repliesOf(c.comment_id).map((r) => renderCommentCard(r, depth + 1))}
       </div>
-      {repliesOf(c.id).map((r) => renderCommentCard(r, true))}
-    </div>
-  );
+    );
+  };
 
   return (
     <AppLayout activeNav="home" showAdminSection>
@@ -199,7 +301,7 @@ export default function PostDetailPage() {
               to={post ? `/posts?comm_id=${post.comm_id || 1}` : '/posts'}
               className="hover:text-[#2e6f9f]"
             >
-              {post?.community_name || 'HCMUT Community'}
+              {post?.community_name || post?.com_name || 'HCMUT Community'}
             </Link>
             {' / '}
             <Link
@@ -224,6 +326,10 @@ export default function PostDetailPage() {
             </div>
           )}
           <ErrorAlert error={error} onClose={() => setError('')} />
+
+          {postLoading && !post && (
+            <div className={`${card} p-6 text-[12px] text-[#667789]`}>Loading post...</div>
+          )}
 
           {post && (
             <>
@@ -256,8 +362,8 @@ export default function PostDetailPage() {
                 </h1>
 
                 <div className="text-[11px] text-[#667789] mt-1.5">
-                  {post.author_fullname || 'Tran Khanh'} ·{' '}
-                  {post.created_time_label || '2 hours ago'}
+                  {post.author_fullname || post.author_username || 'Unknown'}
+                  {post.created_time ? ` · ${formatDateTime(post.created_time)}` : ''}
                 </div>
 
                 {body && (
@@ -266,27 +372,34 @@ export default function PostDetailPage() {
                   </p>
                 )}
 
-                <div className="flex flex-wrap items-center gap-2 mt-4">
-                  {tags.map((tag) => (
-                    <span
-                      key={tag}
-                      className="bg-[#eaf3f9] text-[#2e6f9f] text-[11px] font-semibold px-3 py-1 rounded-full"
-                    >
-                      {tag}
-                    </span>
-                  ))}
-                </div>
+                {tags.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-2 mt-4">
+                    {tags.map((tag) => (
+                      <span
+                        key={tag}
+                        className="bg-[#eaf3f9] text-[#2e6f9f] text-[11px] font-semibold px-3 py-1 rounded-full"
+                      >
+                        {tag}
+                      </span>
+                    ))}
+                  </div>
+                )}
 
-                <div className="text-[11px] text-[#2e6f9f] mt-2">Edited · View history</div>
+                {Number(post.edit_count) > 0 && (
+                  <div className="text-[11px] text-[#2e6f9f] mt-2">
+                    Edited · {post.edit_count} {Number(post.edit_count) === 1 ? 'edit' : 'edits'}
+                  </div>
+                )}
               </article>
 
               <div className={`${card} px-4 py-3 flex items-center justify-between gap-4 flex-wrap`}>
                 <div className="flex items-center gap-3">
                   <button
                     type="button"
-                    onClick={() => uiStore.setVote(voteKey, 1)}
-                    className={`inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-[8px] text-[12px] font-semibold text-center transition cursor-pointer ${
-                      myVote >= 0
+                    disabled={voting}
+                    onClick={() => handleVote(1)}
+                    className={`inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-[8px] text-[12px] font-semibold text-center transition cursor-pointer disabled:opacity-60 ${
+                      userVote === 1
                         ? 'bg-[#eaf3f9] text-[#2e6f9f]'
                         : 'bg-white border border-[#e1e8ef] text-[#182433] hover:bg-[#f5f8fb]'
                     }`}
@@ -300,9 +413,10 @@ export default function PostDetailPage() {
 
                   <button
                     type="button"
-                    onClick={() => uiStore.setVote(voteKey, -1)}
-                    className={`inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-[8px] text-[12px] font-semibold text-center transition cursor-pointer ${
-                      myVote === -1
+                    disabled={voting}
+                    onClick={() => handleVote(-1)}
+                    className={`inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-[8px] text-[12px] font-semibold text-center transition cursor-pointer disabled:opacity-60 ${
+                      userVote === -1
                         ? 'bg-[#fde8e8] text-[#c04b4b]'
                         : 'bg-white border border-[#e1e8ef] text-[#182433] hover:bg-[#f5f8fb]'
                     }`}
@@ -327,23 +441,45 @@ export default function PostDetailPage() {
 
               <div className="flex items-center justify-between pt-2">
                 <h2 className="text-[18px] font-bold text-[#182433]">
-                  {displayCommentCount} comments
+                  {comments.length} {comments.length === 1 ? 'comment' : 'comments'}
                 </h2>
-                <div className="bg-white border border-[#e1e8ef] rounded-[8px] px-3.5 py-2 text-[11px] font-semibold text-[#182433]">
-                  Sort: Most upvoted ▾
-                </div>
+                <label className="inline-flex items-center gap-1.5 bg-white border border-[#e1e8ef] rounded-[8px] px-3 py-1.5 text-[11px] font-semibold text-[#182433]">
+                  <span className="text-[#667789]">Sort:</span>
+                  <select
+                    aria-label="Sort comments"
+                    value={commentSort}
+                    onChange={(e) => setCommentSort(e.target.value)}
+                    className="bg-transparent text-[11px] font-semibold text-[#182433] focus:outline-none cursor-pointer"
+                  >
+                    <option value="upvotes">Most upvoted</option>
+                    <option value="newest">Newest</option>
+                    <option value="oldest">Oldest</option>
+                  </select>
+                </label>
               </div>
 
-              <div className="space-y-3">
-                {topLevel.map((c) => renderCommentCard(c, false))}
-              </div>
+              {commentsLoading ? (
+                <div className={`${card} p-5 text-[12px] text-[#667789]`}>
+                  Loading comments...
+                </div>
+              ) : comments.length === 0 ? (
+                <div className={`${card} p-5 text-[12px] text-[#667789]`}>
+                  No comments yet. Be the first to share your thoughts.
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {topLevel.map((c) => renderCommentCard(c, 0))}
+                </div>
+              )}
 
               <form onSubmit={handleAddComment} className={`${card} p-5`}>
                 <label
                   htmlFor="pd-comment"
                   className="block text-[12px] font-bold text-[#182433] mb-2.5"
                 >
-                  {replyTo ? `Replying to ${replyTo.author}` : 'Add to the discussion'}
+                  {replyTo
+                    ? `Replying to ${replyTo.author_fullname || replyTo.author_username}`
+                    : 'Add to the discussion'}
                 </label>
                 <textarea
                   id="pd-comment"
@@ -365,9 +501,10 @@ export default function PostDetailPage() {
                   )}
                   <button
                     type="submit"
-                    className="bg-[#4d8dba] hover:bg-[#3f79a2] text-white text-[12px] font-semibold px-6 py-2.5 rounded-[8px] min-w-[132px] inline-flex items-center justify-center text-center transition cursor-pointer"
+                    disabled={commentSubmitting || !commentText.trim()}
+                    className="bg-[#4d8dba] hover:bg-[#3f79a2] disabled:opacity-60 text-white text-[12px] font-semibold px-6 py-2.5 rounded-[8px] min-w-[132px] inline-flex items-center justify-center text-center transition cursor-pointer"
                   >
-                    Post comment
+                    {commentSubmitting ? 'Posting...' : 'Post comment'}
                   </button>
                 </div>
               </form>
@@ -412,7 +549,11 @@ export default function PostDetailPage() {
           </div>
 
           <Link
-            to="/posts/new"
+            to={
+              post?.comm_id
+                ? `/posts/new?comm_id=${post.comm_id}${post.forum_name ? `&forum=${encodeURIComponent(post.forum_name)}` : ''}`
+                : '/posts/new'
+            }
             className="w-full bg-[#4d8dba] hover:bg-[#3f79a2] text-white text-[12px] font-semibold px-4 py-2.5 rounded-[8px] inline-flex items-center justify-center text-center transition"
           >
             Create a post

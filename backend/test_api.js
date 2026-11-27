@@ -1,9 +1,11 @@
 /**
- * Automated Test Suite for Member 1 - Trần Nguyễn Khánh
+ * Automated Test Suite for Member 1 - Trần Nguyễn Khánh & Post Detail / Voting / Comments
  * Covers endpoints:
  * - auth.js: POST /api/auth/register, POST /api/auth/login
  * - meta.js: GET /api/tags, GET /api/communities, GET /api/communities/:comm_id/forums
- * - posts.js: POST /api/posts, PUT /api/posts/:post_id, DELETE /api/posts/:post_id
+ * - posts.js: POST /api/posts, PUT /api/posts/:post_id, DELETE /api/posts/:post_id,
+ *             GET /api/posts/:post_id, POST /api/posts/:post_id/vote,
+ *             GET /api/posts/:post_id/comments, POST /api/posts/:post_id/comments
  *
  * Uses mock pool in require.cache to run standalone tests without external DB dependencies.
  */
@@ -33,7 +35,8 @@ const mockCommunities = [
 const mockForums = [
   { comm_id: 1, forum_name: 'Hỏi đáp học tập', description: 'Diễn đàn hỏi đáp các vấn đề học tập', creation_date: '2026-08-20T10:00:00' },
   { comm_id: 1, forum_name: 'Góc giải trí', description: 'Chia sẻ tin tức, giải trí', creation_date: '2026-08-21T08:00:00' },
-  { comm_id: 2, forum_name: 'HUTECH Chung', description: 'Góc thảo luận chung HUTECH', creation_date: '2026-08-22T08:00:00' }
+  { comm_id: 2, forum_name: 'HUTECH Chung', description: 'Góc thảo luận chung HUTECH', creation_date: '2026-08-22T08:00:00' },
+  { comm_id: 2, forum_name: 'Street Food of HUTECH', description: 'Review quán ăn quanh HUTECH', creation_date: '2026-09-10T08:00:00' }
 ];
 
 const mockTags = [
@@ -44,6 +47,15 @@ const mockTags = [
 
 const mockUsers = [
   {
+    id: 1,
+    username: 'mai.dang',
+    email: 'mai.dang@hcmut.edu.vn',
+    fname: 'Mai',
+    mname: 'Thị Hoàng',
+    lname: 'Đặng',
+    password_hash: hashPassword('mai@2026')
+  },
+  {
     id: 2,
     username: 'khanh.tran',
     email: 'khanh.tran@hcmut.edu.vn',
@@ -51,6 +63,33 @@ const mockUsers = [
     mname: 'Nguyễn',
     lname: 'Trần',
     password_hash: hashPassword('khanh@2026')
+  },
+  {
+    id: 4,
+    username: 'anh.tran',
+    email: 'anh.tran@hcmut.edu.vn',
+    fname: 'Anh',
+    mname: 'Hồng',
+    lname: 'Trần',
+    password_hash: hashPassword('anh@2026')
+  },
+  {
+    id: 5,
+    username: 'huy.pham',
+    email: 'huy.pham@hutech.edu.vn',
+    fname: 'Huy',
+    mname: 'Gia',
+    lname: 'Phạm',
+    password_hash: hashPassword('huy@2026')
+  },
+  {
+    id: 6,
+    username: 'linh.vo',
+    email: 'linh.vo@hutech.edu.vn',
+    fname: 'Linh',
+    mname: 'Khánh',
+    lname: 'Võ',
+    password_hash: hashPassword('linh@2026')
   },
   {
     id: 9,
@@ -73,7 +112,11 @@ const mockUsers = [
 ];
 
 const mockStudents = [
+  { user_id: 1, uni_id: 1, program: 'Chính quy' },
   { user_id: 2, uni_id: 1, program: 'Chính quy' },
+  { user_id: 4, uni_id: 1, program: 'Chính quy' },
+  { user_id: 5, uni_id: 2, program: 'Chính quy' },
+  { user_id: 6, uni_id: 2, program: 'Chính quy' },
   { user_id: 9, uni_id: 4, program: 'Chính quy' }
 ];
 
@@ -82,16 +125,127 @@ const mockCommunityAdmins = [
   { user_id: 11, community_id: 1, uni_id: 1 }
 ];
 
+const initialPosts = [
+  {
+    id: 1,
+    content: 'Có ai có đề cương ôn tập môn Hệ cơ sở dữ liệu HK261 không ạ? Mình cần gấp phần SQL và chuẩn hóa, cảm ơn mọi người!',
+    created_time: '2026-10-01T08:15:00',
+    user_id: 1,
+    comm_id: 1,
+    forum_name: 'Hỏi đáp học tập',
+    discussion_item_id: 101
+  },
+  {
+    id: 14,
+    content: 'Quán bún bò đối diện cổng chính HUTECH mới mở, có ai ăn thử chưa?',
+    created_time: '2026-11-06T12:30:00',
+    user_id: 4,
+    comm_id: 2,
+    forum_name: 'Street Food of HUTECH',
+    discussion_item_id: 114
+  }
+];
+
+const initialMemberOf = [
+  { user_id: 1, comm_id: 1 },
+  { user_id: 2, comm_id: 1 },
+  { user_id: 4, comm_id: 1 },
+  { user_id: 5, comm_id: 1 },
+  { user_id: 4, comm_id: 2 },
+  { user_id: 5, comm_id: 2 },
+  { user_id: 6, comm_id: 2 },
+  { user_id: 9, comm_id: 4 }
+];
+
+const initialComments = [
+  {
+    post_id: 1,
+    comment_id: 1,
+    content: 'Mình có bản của năm ngoái, phần SQL vẫn giống, để mình gửi link nha.',
+    created_date: '2026-10-01T09:00:00',
+    user_id: 2,
+    parent_id: null,
+    discussion_item_id: 201
+  },
+  {
+    post_id: 14,
+    comment_id: 1,
+    content: 'Ăn rồi, nước dùng ngon, 35 nghìn một tô.',
+    created_date: '2026-11-06T13:00:00',
+    user_id: 5,
+    parent_id: null,
+    discussion_item_id: 233
+  },
+  {
+    post_id: 14,
+    comment_id: 2,
+    content: 'Buổi tối quán có bán không bạn?',
+    created_date: '2026-11-06T18:00:00',
+    user_id: 6,
+    parent_id: null,
+    discussion_item_id: 234
+  }
+];
+
+const initialVotes = [
+  { user_id: 2, discussion_item_id: 101, upvote: 1 },
+  { user_id: 4, discussion_item_id: 101, upvote: 1 },
+  { user_id: 5, discussion_item_id: 114, upvote: 1 },
+  { user_id: 6, discussion_item_id: 114, upvote: 0 },
+  { user_id: 6, discussion_item_id: 233, upvote: 1 }
+];
+
+const initialAttach = [
+  { tag_id: 1, post_id: 1 },
+  { tag_id: 2, post_id: 1 },
+  { tag_id: 3, post_id: 14 }
+];
+
+const initialPostEdit = [
+  { post_id: 1, no: 1, old_content: 'Bản cũ 1', edit_time: '2026-10-01T08:20:00' },
+  { post_id: 1, no: 2, old_content: 'Bản cũ 2', edit_time: '2026-10-01T08:25:00' }
+];
+
+const initialCommentEdit = [
+  { post_id: 14, comment_id: 1, no: 1, old_content: 'Ăn rồi, ngon.', edit_time: '2026-11-06T13:05:00' }
+];
+
+let mockPosts = [];
+let mockMemberOf = [];
+let mockComments = [];
+let mockVotes = [];
+let mockAttach = [];
+let mockPostEdit = [];
+let mockCommentEdit = [];
 let nextUserId = 100;
+let nextDiscussionItemId = 300;
 let customQueryOverride = null;
 let customConnOverride = null;
+
+function resetMockState() {
+  mockPosts = initialPosts.map((p) => ({ ...p }));
+  mockMemberOf = initialMemberOf.map((m) => ({ ...m }));
+  mockComments = initialComments.map((c) => ({ ...c }));
+  mockVotes = initialVotes.map((v) => ({ ...v }));
+  mockAttach = initialAttach.map((a) => ({ ...a }));
+  mockPostEdit = initialPostEdit.map((e) => ({ ...e }));
+  mockCommentEdit = initialCommentEdit.map((e) => ({ ...e }));
+  nextDiscussionItemId = 300;
+}
+
+resetMockState();
+
+function formatFullname(user) {
+  if (!user) return '';
+  return [user.lname, user.mname, user.fname].filter(Boolean).join(' ');
+}
 
 function handleMockQuery(sql, params = []) {
   const normalizedSql = sql.trim().replace(/\s+/g, ' ');
 
   // 1. University by uni_id
   if (normalizedSql.includes('FROM University WHERE uni_id = ?')) {
-    const uni = mockUniversities.find((u) => u.uni_id === params[0]);
+    const uni = mockUniversities.find((u) => u.uni_id === Number(params[0]));
     return uni ? [[{ email_domain: uni.email_domain }]] : [[]];
   }
 
@@ -106,44 +260,256 @@ function handleMockQuery(sql, params = []) {
     return [{ affectedRows: 1 }];
   }
 
-  // 4. AppUser by email
+  // 4. AppUser by email or id
   if (normalizedSql.includes('FROM AppUser WHERE email = ?')) {
     const emailToFind = String(params[0] || '').toLowerCase();
     const user = mockUsers.find((u) => u.email.toLowerCase() === emailToFind);
     return user ? [[user]] : [[]];
   }
+  if (normalizedSql.includes('FROM AppUser WHERE id = ?')) {
+    const user = mockUsers.find((u) => u.id === Number(params[0]));
+    return user ? [[user]] : [[]];
+  }
 
   // 5. Student by user_id
   if (normalizedSql.includes('FROM Student WHERE user_id = ?')) {
-    const stu = mockStudents.find((s) => s.user_id === params[0]);
+    const stu = mockStudents.find((s) => s.user_id === Number(params[0]));
     return stu ? [[stu]] : [[]];
   }
 
   // 6. CommunityAdmin by user_id
   if (normalizedSql.includes('FROM CommunityAdmin ca') && normalizedSql.includes('WHERE ca.user_id = ?')) {
-    const admin = mockCommunityAdmins.find((a) => a.user_id === params[0]);
+    const admin = mockCommunityAdmins.find((a) => a.user_id === Number(params[0]));
     return admin ? [[{ community_id: admin.community_id, uni_id: admin.uni_id }]] : [[]];
   }
 
-  // 7. Tags
+  // 7. MemberOf check
+  if (normalizedSql.includes('FROM MemberOf WHERE')) {
+    const userFirst = normalizedSql.indexOf('user_id') < normalizedSql.indexOf('comm_id');
+    const uid = Number(userFirst ? params[0] : params[1]);
+    const cid = Number(userFirst ? params[1] : params[0]);
+    const mem = mockMemberOf.find((m) => m.user_id === uid && m.comm_id === cid);
+    return mem ? [[{ 1: 1 }]] : [[]];
+  }
+
+  // 8. Post detail (Post p JOIN Community ...)
+  if (normalizedSql.includes('FROM Post p') && normalizedSql.includes('Community') && normalizedSql.includes('WHERE p.id = ?')) {
+    const post = mockPosts.find((p) => p.id === Number(params[0]));
+    if (!post) return [[]];
+    const comm = mockCommunities.find((c) => c.comm_id === post.comm_id);
+    const user = mockUsers.find((u) => u.id === post.user_id);
+    return [[{
+      id: post.id,
+      post_id: post.id,
+      comm_id: post.comm_id,
+      community_name: comm ? comm.com_name : '',
+      forum_name: post.forum_name,
+      user_id: post.user_id,
+      author_username: user ? user.username : '',
+      lname: user ? user.lname : '',
+      mname: user ? user.mname : '',
+      fname: user ? user.fname : '',
+      author_fullname: formatFullname(user),
+      content: post.content,
+      created_time: post.created_time,
+      discussion_item_id: post.discussion_item_id
+    }]];
+  }
+
+  // 9. Simple Post lookup (id, comm_id, discussion_item_id)
+  if (normalizedSql.includes('FROM Post WHERE id = ?')) {
+    const post = mockPosts.find((p) => p.id === Number(params[0]));
+    return post ? [[{ id: post.id, comm_id: post.comm_id, discussion_item_id: post.discussion_item_id }]] : [[]];
+  }
+
+  // 10. Tags
   if (normalizedSql.includes('FROM Tag ORDER BY tag_id ASC')) {
     return [mockTags];
   }
 
-  // 8. Communities
+  // 11. Attach / Tags for a post
+  if (normalizedSql.includes('FROM Attach') && normalizedSql.includes('Tag')) {
+    const postId = Number(params[0]);
+    const tagIds = mockAttach.filter((a) => a.post_id === postId).map((a) => a.tag_id);
+    const rows = tagIds
+      .map((tid) => mockTags.find((t) => t.tag_id === tid))
+      .filter(Boolean)
+      .map((t) => ({ tag_id: t.tag_id, tag_name: t.tag_name }));
+    return [rows];
+  }
+
+  // 12. Communities
   if (normalizedSql.includes('FROM Community')) {
     if (params.length > 0) {
-      return [mockCommunities.filter((c) => c.uni_id === params[0])];
+      return [mockCommunities.filter((c) => c.uni_id === Number(params[0]))];
     }
     return [mockCommunities];
   }
 
-  // 9. Forums
+  // 13. Forums
   if (normalizedSql.includes('FROM Forum WHERE comm_id = ?')) {
-    return [mockForums.filter((f) => f.comm_id === params[0])];
+    return [mockForums.filter((f) => f.comm_id === Number(params[0]))];
   }
 
-  // 10. Posts CRUD Stored Procedures
+  // 14. Votes mutations & queries
+  if (normalizedSql.startsWith('INSERT INTO Votes')) {
+    const uid = Number(params[0]);
+    const did = Number(params[1]);
+    const upvote = params[2] ? 1 : 0;
+    const existing = mockVotes.find((v) => v.user_id === uid && v.discussion_item_id === did);
+    if (existing) {
+      existing.upvote = upvote;
+    } else {
+      mockVotes.push({ user_id: uid, discussion_item_id: did, upvote });
+    }
+    return [{ affectedRows: 1 }];
+  }
+
+  if (normalizedSql.startsWith('UPDATE Votes')) {
+    const upvote = params[0] ? 1 : 0;
+    const userFirst = normalizedSql.indexOf('user_id') < normalizedSql.indexOf('discussion_item_id');
+    const uid = Number(userFirst ? params[1] : params[2]);
+    const did = Number(userFirst ? params[2] : params[1]);
+    const existing = mockVotes.find((v) => v.user_id === uid && v.discussion_item_id === did);
+    if (existing) {
+      existing.upvote = upvote;
+      return [{ affectedRows: 1 }];
+    }
+    return [{ affectedRows: 0 }];
+  }
+
+  if (normalizedSql.startsWith('DELETE FROM Votes')) {
+    const userFirst = normalizedSql.indexOf('user_id') < normalizedSql.indexOf('discussion_item_id');
+    const uid = Number(userFirst ? params[0] : params[1]);
+    const did = Number(userFirst ? params[1] : params[0]);
+    const before = mockVotes.length;
+    mockVotes = mockVotes.filter((v) => !(v.user_id === uid && v.discussion_item_id === did));
+    return [{ affectedRows: before - mockVotes.length }];
+  }
+
+  if (normalizedSql.startsWith('SELECT') && normalizedSql.includes('FROM Votes WHERE') && normalizedSql.includes('user_id = ?')) {
+    const userFirst = normalizedSql.indexOf('user_id') < normalizedSql.indexOf('discussion_item_id');
+    const uid = Number(userFirst ? params[0] : params[1]);
+    const did = Number(userFirst ? params[1] : params[0]);
+    const vote = mockVotes.find((v) => v.user_id === uid && v.discussion_item_id === did);
+    return vote ? [[{ upvote: vote.upvote }]] : [[]];
+  }
+
+  if (normalizedSql.startsWith('SELECT') && normalizedSql.includes('FROM Votes WHERE discussion_item_id = ?')) {
+    const did = Number(params[0]);
+    const votes = mockVotes.filter((v) => v.discussion_item_id === did);
+    if (normalizedSql.includes('SUM(') || normalizedSql.includes('COUNT(') || normalizedSql.includes('upvotes')) {
+      const upvotes = votes.filter((v) => v.upvote === 1 || v.upvote === true).length;
+      const downvotes = votes.filter((v) => v.upvote === 0 || v.upvote === false).length;
+      return [[{ upvotes, downvotes }]];
+    }
+    return [votes.map((v) => ({ upvote: v.upvote }))];
+  }
+
+  // 15. Count queries on Comment and PostEdit
+  if (normalizedSql.startsWith('SELECT COUNT(*)') && normalizedSql.includes('FROM Comment WHERE')) {
+    const postId = Number(params[0]);
+    const cnt = mockComments.filter((c) => c.post_id === postId).length;
+    return [[{ comments_count: cnt, count: cnt, cnt, total: cnt }]];
+  }
+
+  if (normalizedSql.startsWith('SELECT COUNT(*)') && normalizedSql.includes('FROM PostEdit WHERE')) {
+    const postId = Number(params[0]);
+    const cnt = mockPostEdit.filter((e) => e.post_id === postId).length;
+    return [[{ edit_count: cnt, count: cnt, cnt, total: cnt }]];
+  }
+
+  // 16. Comment queries & mutations
+  if (normalizedSql.includes('FROM Comment c') && normalizedSql.includes('AppUser')) {
+    let matched;
+    if (normalizedSql.includes('c.discussion_item_id = ?')) {
+      const did = Number(params[0]);
+      matched = mockComments.filter((c) => c.discussion_item_id === did);
+    } else {
+      const postId = Number(params[0]);
+      matched = mockComments.filter((c) => c.post_id === postId);
+      if (normalizedSql.includes('c.comment_id = ?') || normalizedSql.includes('comment_id = ?')) {
+        const commentId = Number(params[1]);
+        matched = matched.filter((c) => c.comment_id === commentId);
+      }
+    }
+    const rows = matched
+      .slice()
+      .sort((a, b) => a.comment_id - b.comment_id)
+      .map((c) => {
+        const user = mockUsers.find((u) => u.id === c.user_id);
+        const upvotes = mockVotes.filter(
+          (v) => v.discussion_item_id === c.discussion_item_id && (v.upvote === 1 || v.upvote === true)
+        ).length;
+        const downvotes = mockVotes.filter(
+          (v) => v.discussion_item_id === c.discussion_item_id && (v.upvote === 0 || v.upvote === false)
+        ).length;
+        const edit_count = mockCommentEdit.filter(
+          (e) => e.post_id === c.post_id && e.comment_id === c.comment_id
+        ).length;
+        return {
+          post_id: c.post_id,
+          comment_id: c.comment_id,
+          content: c.content,
+          created_date: c.created_date,
+          user_id: c.user_id,
+          parent_id: c.parent_id,
+          discussion_item_id: c.discussion_item_id,
+          author_username: user ? user.username : '',
+          lname: user ? user.lname : '',
+          mname: user ? user.mname : '',
+          fname: user ? user.fname : '',
+          author_fullname: formatFullname(user),
+          upvotes,
+          downvotes,
+          edit_count
+        };
+      });
+    return [rows];
+  }
+
+  if (normalizedSql.includes('FROM Comment WHERE post_id = ? AND comment_id = ?')) {
+    const postId = Number(params[0]);
+    const commentId = Number(params[1]);
+    const found = mockComments.find((c) => c.post_id === postId && c.comment_id === commentId);
+    return found ? [[{ comment_id: found.comment_id }]] : [[]];
+  }
+
+  if (normalizedSql.includes('COALESCE(MAX(comment_id), 0) + 1')) {
+    const postId = Number(params[0]);
+    const maxId = mockComments
+      .filter((c) => c.post_id === postId)
+      .reduce((max, c) => Math.max(max, c.comment_id), 0);
+    const nextId = maxId + 1;
+    return [[{ next_comment_id: nextId, next_id: nextId, comment_id: nextId }]];
+  }
+
+  if (normalizedSql.startsWith('INSERT INTO DiscussionItem')) {
+    const newId = nextDiscussionItemId++;
+    return [{ insertId: newId, affectedRows: 1 }];
+  }
+
+  if (normalizedSql.startsWith('INSERT INTO Comment')) {
+    let postId, commentId, content, createdDate, userId, parentId, discussionItemId;
+    if (params.length === 7) {
+      [postId, commentId, content, createdDate, userId, parentId, discussionItemId] = params;
+    } else {
+      [postId, commentId, content, userId, parentId, discussionItemId] = params;
+      createdDate = '2026-11-27T12:00:00';
+    }
+    mockComments.push({
+      post_id: Number(postId),
+      comment_id: Number(commentId),
+      content,
+      created_date: createdDate,
+      user_id: Number(userId),
+      parent_id: parentId === null || parentId === undefined ? null : Number(parentId),
+      discussion_item_id: Number(discussionItemId)
+    });
+    return [{ affectedRows: 1 }];
+  }
+
+  // 17. Posts CRUD Stored Procedures
   if (normalizedSql.includes('sp_InsertPost')) {
     return [[[{ post_id: 101, discussion_item_id: 201 }]]];
   }
@@ -201,9 +567,10 @@ let failedTests = 0;
 
 async function runTest(testName, testFn) {
   totalTests++;
-  // Reset overrides before each test
+  // Reset overrides and stateful mock tables before each test
   customQueryOverride = null;
   customConnOverride = null;
+  resetMockState();
   try {
     await testFn();
     passedTests++;
@@ -731,6 +1098,309 @@ function assertEqual(actual, expected, message) {
         })
       });
       assertEqual(res.status, 404, 'Status should be 404 for not found post');
+      assertEqual(res.body.success, false);
+      assertEqual(res.body.error, 'Bài viết không tồn tại trong hệ thống!');
+    });
+
+    // -------------------------------------------------------------
+    // GROUP 5: POST DETAIL & VOTING - GET /api/posts/:post_id, POST /api/posts/:post_id/vote
+    // -------------------------------------------------------------
+    console.log('\n[Group 5: Post Detail & Voting]');
+
+    await runTest('5.1. GET /api/posts/:post_id?user_id=2 returns full post detail (200)', async () => {
+      const res = await request('/api/posts/1?user_id=2');
+      assertEqual(res.status, 200);
+      assertEqual(res.body.success, true);
+      const d = res.body.data;
+      assertEqual(d.post_id, 1);
+      assertEqual(d.comm_id, 1);
+      assertEqual(d.community_name, 'HCMUT Community');
+      assertEqual(d.forum_name, 'Hỏi đáp học tập');
+      assertEqual(d.user_id, 1);
+      assertEqual(d.author_username, 'mai.dang');
+      assert(typeof d.author_fullname === 'string' && d.author_fullname.length > 0, 'author_fullname present');
+      assertEqual(d.discussion_item_id, 101);
+      assertEqual(JSON.stringify(d.tags), JSON.stringify(['Database', 'Algorithm']));
+      assertEqual(JSON.stringify(d.tag_ids), JSON.stringify([1, 2]));
+      assertEqual(d.upvotes, 2);
+      assertEqual(d.downvotes, 0);
+      assertEqual(d.votes_count, 2);
+      assertEqual(d.user_vote, 1);
+      assertEqual(d.comments_count, 1);
+      assertEqual(d.edit_count, 2);
+    });
+
+    await runTest('5.2. GET /api/posts/:post_id without user_id returns user_vote = 0 (200)', async () => {
+      const res = await request('/api/posts/1');
+      assertEqual(res.status, 200);
+      assertEqual(res.body.success, true);
+      assertEqual(res.body.data.post_id, 1);
+      assertEqual(res.body.data.user_vote, 0);
+    });
+
+    await runTest('5.3. GET /api/posts/:post_id returns 404 when post does not exist', async () => {
+      const res = await request('/api/posts/999');
+      assertEqual(res.status, 404);
+      assertEqual(res.body.success, false);
+      assertEqual(res.body.error, 'Bài viết không tồn tại trong hệ thống!');
+    });
+
+    await runTest('5.4. GET /api/posts/:post_id rejects invalid post_id (400)', async () => {
+      const res = await request('/api/posts/abc');
+      assertEqual(res.status, 400);
+      assertEqual(res.body.success, false);
+      assertEqual(res.body.error, 'Invalid path param: post_id');
+    });
+
+    await runTest('5.5. POST /api/posts/:post_id/vote adds new upvote (direction = 1 -> 200)', async () => {
+      const res = await request('/api/posts/1/vote', {
+        method: 'POST',
+        body: JSON.stringify({ user_id: 5, direction: 1 })
+      });
+      assertEqual(res.status, 200);
+      assertEqual(res.body.success, true);
+      assertEqual(res.body.data.post_id, 1);
+      assertEqual(res.body.data.user_id, 5);
+      assertEqual(res.body.data.user_vote, 1);
+      assertEqual(res.body.data.upvotes, 3);
+      assertEqual(res.body.data.downvotes, 0);
+      assertEqual(res.body.data.votes_count, 3);
+    });
+
+    await runTest('5.6. POST /api/posts/:post_id/vote toggles off existing upvote when direction = 1 again (200)', async () => {
+      const res = await request('/api/posts/1/vote', {
+        method: 'POST',
+        body: JSON.stringify({ user_id: 2, direction: 1 })
+      });
+      assertEqual(res.status, 200);
+      assertEqual(res.body.success, true);
+      assertEqual(res.body.data.user_vote, 0);
+      assertEqual(res.body.data.upvotes, 1);
+      assertEqual(res.body.data.downvotes, 0);
+      assertEqual(res.body.data.votes_count, 1);
+    });
+
+    await runTest('5.7. POST /api/posts/:post_id/vote switches upvote to downvote (direction = -1 -> 200)', async () => {
+      const res = await request('/api/posts/1/vote', {
+        method: 'POST',
+        body: JSON.stringify({ user_id: 2, direction: -1 })
+      });
+      assertEqual(res.status, 200);
+      assertEqual(res.body.success, true);
+      assertEqual(res.body.data.user_vote, -1);
+      assertEqual(res.body.data.upvotes, 1);
+      assertEqual(res.body.data.downvotes, 1);
+      assertEqual(res.body.data.votes_count, 0);
+    });
+
+    await runTest('5.8. POST /api/posts/:post_id/vote removes vote when direction = 0 (200)', async () => {
+      const res = await request('/api/posts/1/vote', {
+        method: 'POST',
+        body: JSON.stringify({ user_id: 2, direction: 0 })
+      });
+      assertEqual(res.status, 200);
+      assertEqual(res.body.success, true);
+      assertEqual(res.body.data.user_vote, 0);
+      assertEqual(res.body.data.upvotes, 1);
+      assertEqual(res.body.data.downvotes, 0);
+      assertEqual(res.body.data.votes_count, 1);
+    });
+
+    await runTest('5.9. POST /api/posts/:post_id/vote rejects invalid direction (400)', async () => {
+      const res = await request('/api/posts/1/vote', {
+        method: 'POST',
+        body: JSON.stringify({ user_id: 2, direction: 2 })
+      });
+      assertEqual(res.status, 400);
+      assertEqual(res.body.success, false);
+      assertEqual(res.body.error, 'Invalid field: direction must be 1, -1, or 0');
+    });
+
+    await runTest('5.10. POST /api/posts/:post_id/vote rejects missing user_id (400)', async () => {
+      const res = await request('/api/posts/1/vote', {
+        method: 'POST',
+        body: JSON.stringify({ direction: 1 })
+      });
+      assertEqual(res.status, 400);
+      assertEqual(res.body.success, false);
+      assertEqual(res.body.error, 'Missing or invalid required field: user_id');
+    });
+
+    await runTest('5.11. POST /api/posts/:post_id/vote returns 404 when user does not exist', async () => {
+      const res = await request('/api/posts/1/vote', {
+        method: 'POST',
+        body: JSON.stringify({ user_id: 9999, direction: 1 })
+      });
+      assertEqual(res.status, 404);
+      assertEqual(res.body.success, false);
+      assertEqual(res.body.error, 'Người dùng không tồn tại trong hệ thống!');
+    });
+
+    await runTest('5.12. POST /api/posts/:post_id/vote returns 404 when post does not exist', async () => {
+      const res = await request('/api/posts/999/vote', {
+        method: 'POST',
+        body: JSON.stringify({ user_id: 2, direction: 1 })
+      });
+      assertEqual(res.status, 404);
+      assertEqual(res.body.success, false);
+      assertEqual(res.body.error, 'Bài viết không tồn tại trong hệ thống!');
+    });
+
+    // -------------------------------------------------------------
+    // GROUP 6: POST COMMENTS - GET & POST /api/posts/:post_id/comments
+    // -------------------------------------------------------------
+    console.log('\n[Group 6: Post Comments]');
+
+    await runTest('6.1. GET /api/posts/14/comments returns 2 comments for post 14 (200)', async () => {
+      const res = await request('/api/posts/14/comments');
+      assertEqual(res.status, 200);
+      assertEqual(res.body.success, true);
+      assert(Array.isArray(res.body.data), 'data should be array');
+      assertEqual(res.body.data.length, 2);
+      const first = res.body.data[0];
+      assertEqual(first.post_id, 14);
+      assertEqual(first.comment_id, 1);
+      assertEqual(first.user_id, 5);
+      assertEqual(first.author_username, 'huy.pham');
+      assertEqual(first.parent_id, null);
+      assertEqual(first.discussion_item_id, 233);
+      assertEqual(first.upvotes, 1);
+      assertEqual(first.downvotes, 0);
+      assertEqual(first.edit_count, 1);
+    });
+
+    await runTest('6.2. GET /api/posts/:post_id/comments returns 404 when post does not exist', async () => {
+      const res = await request('/api/posts/999/comments');
+      assertEqual(res.status, 404);
+      assertEqual(res.body.success, false);
+      assertEqual(res.body.error, 'Bài viết không tồn tại trong hệ thống!');
+    });
+
+    await runTest('6.3. GET /api/posts/:post_id/comments rejects invalid post_id (400)', async () => {
+      const res = await request('/api/posts/abc/comments');
+      assertEqual(res.status, 400);
+      assertEqual(res.body.success, false);
+      assertEqual(res.body.error, 'Invalid path param: post_id');
+    });
+
+    await runTest('6.4. POST /api/posts/14/comments creates root comment for community member (201)', async () => {
+      const res = await request('/api/posts/14/comments', {
+        method: 'POST',
+        body: JSON.stringify({
+          user_id: 5,
+          content: 'Mình cũng mới ghé quán hôm qua, rất đáng thử!'
+        })
+      });
+      assertEqual(res.status, 201);
+      assertEqual(res.body.success, true);
+      const c = res.body.data;
+      assertEqual(c.post_id, 14);
+      assertEqual(c.comment_id, 3);
+      assertEqual(c.content, 'Mình cũng mới ghé quán hôm qua, rất đáng thử!');
+      assertEqual(c.user_id, 5);
+      assertEqual(c.parent_id, null);
+      assert(typeof c.discussion_item_id === 'number', 'discussion_item_id should be number');
+      assertEqual(c.author_username, 'huy.pham');
+      assert(typeof c.author_fullname === 'string' && c.author_fullname.length > 0);
+      assertEqual(c.upvotes, 0);
+      assertEqual(c.downvotes, 0);
+      assertEqual(c.edit_count, 0);
+    });
+
+    await runTest('6.5. POST /api/posts/14/comments creates reply comment with valid parent_id (201)', async () => {
+      const res = await request('/api/posts/14/comments', {
+        method: 'POST',
+        body: JSON.stringify({
+          user_id: 4,
+          content: 'Cảm ơn bạn đã review nha!',
+          parent_id: 1
+        })
+      });
+      assertEqual(res.status, 201);
+      assertEqual(res.body.success, true);
+      assertEqual(res.body.data.post_id, 14);
+      assertEqual(res.body.data.comment_id, 3);
+      assertEqual(res.body.data.parent_id, 1);
+      assertEqual(res.body.data.user_id, 4);
+      assertEqual(res.body.data.author_username, 'anh.tran');
+    });
+
+    await runTest('6.6. POST /api/posts/14/comments rejects empty/whitespace content (400)', async () => {
+      const res = await request('/api/posts/14/comments', {
+        method: 'POST',
+        body: JSON.stringify({
+          user_id: 5,
+          content: '   '
+        })
+      });
+      assertEqual(res.status, 400);
+      assertEqual(res.body.success, false);
+      assertEqual(res.body.error, 'Missing or invalid required field: content');
+    });
+
+    await runTest('6.7. POST /api/posts/14/comments rejects invalid parent_id (400)', async () => {
+      const res = await request('/api/posts/14/comments', {
+        method: 'POST',
+        body: JSON.stringify({
+          user_id: 5,
+          content: 'Reply test',
+          parent_id: 'abc'
+        })
+      });
+      assertEqual(res.status, 400);
+      assertEqual(res.body.success, false);
+      assertEqual(res.body.error, 'Invalid field: parent_id');
+    });
+
+    await runTest('6.8. POST /api/posts/1/comments rejects non-student user_id=11 (422)', async () => {
+      const res = await request('/api/posts/1/comments', {
+        method: 'POST',
+        body: JSON.stringify({
+          user_id: 11,
+          content: 'Admin không phải sinh viên'
+        })
+      });
+      assertEqual(res.status, 422);
+      assertEqual(res.body.success, false);
+      assertEqual(res.body.error, 'Từ chối quyền: Người dùng không tồn tại hoặc không phải là sinh viên!');
+    });
+
+    await runTest('6.9. POST /api/posts/1/comments rejects non-member student user_id=9 (RBNN 7 -> 422)', async () => {
+      const res = await request('/api/posts/1/comments', {
+        method: 'POST',
+        body: JSON.stringify({
+          user_id: 9,
+          content: 'Chưa tham gia cộng đồng HCMUT'
+        })
+      });
+      assertEqual(res.status, 422);
+      assertEqual(res.body.success, false);
+      assertEqual(res.body.error, 'Từ chối quyền: Bạn chưa tham gia cộng đồng này nên không thể bình luận (RBNN 7)!');
+    });
+
+    await runTest('6.10. POST /api/posts/14/comments returns 404 when parent_id does not exist in post', async () => {
+      const res = await request('/api/posts/14/comments', {
+        method: 'POST',
+        body: JSON.stringify({
+          user_id: 5,
+          content: 'Trả lời bình luận không tồn tại',
+          parent_id: 999
+        })
+      });
+      assertEqual(res.status, 404);
+      assertEqual(res.body.success, false);
+      assertEqual(res.body.error, 'Bình luận cha không tồn tại trong bài viết này!');
+    });
+
+    await runTest('6.11. POST /api/posts/999/comments returns 404 when post does not exist', async () => {
+      const res = await request('/api/posts/999/comments', {
+        method: 'POST',
+        body: JSON.stringify({
+          user_id: 5,
+          content: 'Bình luận bài không tồn tại'
+        })
+      });
+      assertEqual(res.status, 404);
       assertEqual(res.body.success, false);
       assertEqual(res.body.error, 'Bài viết không tồn tại trong hệ thống!');
     });

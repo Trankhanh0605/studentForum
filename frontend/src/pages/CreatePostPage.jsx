@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Check, FileText, X } from 'lucide-react';
 import AppLayout from '../components/AppLayout';
 import ErrorAlert from '../components/ErrorAlert';
@@ -30,15 +30,24 @@ const DEFAULT_FORUMS_BY_COMM = {
 
 export default function CreatePostPage() {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [draft] = useState(() => uiStore.getPostDraft());
+
+  const paramCommId = Number(searchParams.get('comm_id'));
+  const paramForum = searchParams.get('forum') || '';
+  const initialCommId =
+    Number.isInteger(paramCommId) && paramCommId > 0 ? paramCommId : Number(draft?.comm_id) || 1;
 
   const [currentUser, setCurrentUser] = useState(getCurrentSession());
   const [communities, setCommunities] = useState([]);
+  const [forums, setForums] = useState([]);
   const [tags, setTags] = useState(DEFAULT_TAGS);
 
   const [postType, setPostType] = useState(draft?.postType || 'Question');
-  const commId = Number(draft?.comm_id) || 1;
-  const [forumName, setForumName] = useState(draft?.forum_name || 'Computer Science');
+  const [commId, setCommId] = useState(initialCommId);
+  const [forumName, setForumName] = useState(
+    paramForum || (initialCommId === Number(draft?.comm_id) ? draft?.forum_name : '') || ''
+  );
   const [title, setTitle] = useState(draft?.title || '');
   const [content, setContent] = useState(draft?.content || '');
   const [selectedTagIds, setSelectedTagIds] = useState(
@@ -89,15 +98,20 @@ export default function CreatePostPage() {
       .getForums(commId)
       .then((rows) => {
         if (!alive) return;
-        if (Array.isArray(rows) && rows.length > 0) {
+        const list = Array.isArray(rows) ? rows : [];
+        setForums(list);
+        if (list.length > 0) {
           setForumName((prev) =>
-            rows.some((f) => f.forum_name === prev) ? prev : rows[0].forum_name
+            list.some((f) => f.forum_name === prev) ? prev : list[0].forum_name
           );
+        } else {
+          setForumName('');
         }
       })
       .catch(() => {
         if (!alive) return;
         const fallback = DEFAULT_FORUMS_BY_COMM[commId] || DEFAULT_FORUMS_BY_COMM[1];
+        setForums(fallback);
         setForumName((prev) =>
           fallback.some((f) => f.forum_name === prev) ? prev : fallback[0].forum_name
         );
@@ -108,7 +122,7 @@ export default function CreatePostPage() {
   }, [commId]);
 
   const communityName =
-    communities.find((c) => Number(c.comm_id) === commId)?.com_name || 'HCMUT Community';
+    communities.find((c) => Number(c.comm_id) === commId)?.com_name || `Community #${commId}`;
 
   const selectedTags = tags.filter((t) => selectedTagIds.includes(Number(t.tag_id)));
   const availableTags = tags.filter(
@@ -157,6 +171,10 @@ export default function CreatePostPage() {
 
   const handlePublish = async () => {
     setError('');
+    if (!forumName) {
+      setError('Please select a forum before publishing.');
+      return;
+    }
     if (!title.trim()) {
       setError('Please enter a clear title for your post.');
       return;
@@ -175,7 +193,7 @@ export default function CreatePostPage() {
       const res = await postService.createPost({
         user_id: currentUser?.user_id || 2,
         comm_id: commId,
-        forum_name: forumName || 'Computer Science',
+        forum_name: forumName,
         content: `${title.trim()}\n\n${content.trim()}`,
         tag_ids: selectedTagIds,
       });
@@ -206,7 +224,7 @@ export default function CreatePostPage() {
                 {communityName}
               </Link>
               {' / '}
-              <span>{forumName || 'Computer Science'}</span>
+              <span>{forumName || 'Select forum'}</span>
               {' / '}
               <span className="text-[#182433]">New post</span>
             </div>
@@ -219,6 +237,60 @@ export default function CreatePostPage() {
           </div>
 
           <div className={`${card} p-6 mt-5 space-y-5`}>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <label htmlFor="cp-community" className={labelClass}>
+                  Community
+                </label>
+                <select
+                  id="cp-community"
+                  className={inputClass}
+                  value={commId}
+                  onChange={(e) => {
+                    const nextCommId = Number(e.target.value);
+                    setCommId(nextCommId);
+                    setForumName('');
+                    setSearchParams({ comm_id: String(nextCommId) }, { replace: true });
+                  }}
+                >
+                  {communities.length === 0 && <option value={commId}>{communityName}</option>}
+                  {communities.map((c) => (
+                    <option key={c.comm_id} value={c.comm_id}>
+                      {c.com_name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label htmlFor="cp-forum" className={labelClass}>
+                  Forum
+                </label>
+                <select
+                  id="cp-forum"
+                  className={inputClass}
+                  value={forumName}
+                  onChange={(e) => {
+                    const nextForum = e.target.value;
+                    setForumName(nextForum);
+                    setSearchParams(
+                      { comm_id: String(commId), forum: nextForum },
+                      { replace: true }
+                    );
+                  }}
+                >
+                  {forums.length === 0 && (
+                    <option value="">No forums available</option>
+                  )}
+                  {forums.map((f) => (
+                    <option key={f.forum_name} value={f.forum_name}>
+                      {f.forum_name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
             <div>
               <span className={labelClass}>Post type</span>
               <div className="inline-flex items-center gap-2">

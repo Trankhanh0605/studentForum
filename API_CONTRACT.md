@@ -28,6 +28,10 @@
    - [PUT /posts/:post_id](#52-put-postspost_id)
    - [DELETE /posts/:post_id](#53-delete-postspost_id)
    - [GET /posts/search](#54-get-postssearch)
+   - [GET /posts/:post_id](#55-get-postspost_id)
+   - [POST /posts/:post_id/vote](#56-post-postspost_idvote)
+   - [GET /posts/:post_id/comments](#57-get-postspost_idcomments)
+   - [POST /posts/:post_id/comments](#58-post-postspost_idcomments)
 6. [Analytics & Stats (Screen 3.3)](#6-analytics--stats)
    - [GET /stats/top-authors](#61-get-statstop-authors)
    - [GET /stats/reputation/:user_id](#62-get-statsreputationuser_id)
@@ -598,28 +602,46 @@ GET /api/posts/search?comm_id=1&forum_name=Hỏi đáp học tập&keyword=chu�
 
 #### Success Response `200`
 
+Returns `{ success: true, data: rows }` from `CALL sp_GetPostsByForum(...)`, where each post object in `rows[0]` is enriched with `comm_id`, `tags`, `tag_ids`, `upvotes`, `downvotes`, `votes_count`, and `comments_count`.
+
 ```json
 {
   "success": true,
   "data": [
-    {
-      "post_id":         11,
-      "community_name":  "HCMUT Community",
-      "forum_name":      "Hỏi đáp học tập",
-      "author_username": "nam.le",
-      "author_fullname": "Lê Mai Nam",
-      "content":         "Mình hiểu rồi! Chuẩn hóa 3NF yêu cầu không có phụ thuộc bắc cầu, còn BCNF ...",
-      "created_time":    "2026-10-18T14:00:00"
-    },
-    {
-      "post_id":         1,
-      "community_name":  "HCMUT Community",
-      "forum_name":      "Hỏi đáp học tập",
-      "author_username": "khanh.tran",
-      "author_fullname": "Trần Nguyễn Khánh",
-      "content":         "Mọi người cho mình hỏi về chuẩn hóa cơ sở dữ liệu ...",
-      "created_time":    "2026-09-01T09:30:00"
-    }
+    [
+      {
+        "post_id":         11,
+        "comm_id":         1,
+        "community_name":  "HCMUT Community",
+        "forum_name":      "Hỏi đáp học tập",
+        "author_username": "nam.le",
+        "author_fullname": "Lê Mai Nam",
+        "content":         "Mình hiểu rồi! Chuẩn hóa 3NF yêu cầu không có phụ thuộc bắc cầu, còn BCNF ...",
+        "created_time":    "2026-10-18T14:00:00",
+        "tags":            ["Cơ sở dữ liệu", "Ôn thi"],
+        "tag_ids":         [1, 3],
+        "upvotes":         2,
+        "downvotes":       0,
+        "votes_count":     2,
+        "comments_count":  6
+      },
+      {
+        "post_id":         1,
+        "comm_id":         1,
+        "community_name":  "HCMUT Community",
+        "forum_name":      "Hỏi đáp học tập",
+        "author_username": "khanh.tran",
+        "author_fullname": "Trần Nguyễn Khánh",
+        "content":         "Mọi người cho mình hỏi về chuẩn hóa cơ sở dữ liệu ...",
+        "created_time":    "2026-09-01T09:30:00",
+        "tags":            ["Cơ sở dữ liệu", "Ôn thi"],
+        "tag_ids":         [1, 3],
+        "upvotes":         3,
+        "downvotes":       0,
+        "votes_count":     3,
+        "comments_count":  3
+      }
+    ]
   ]
 }
 ```
@@ -630,6 +652,252 @@ GET /api/posts/search?comm_id=1&forum_name=Hỏi đáp học tập&keyword=chu�
 |---|---|---|
 | 400 | `comm_id` missing | `"Missing required query param: comm_id"` |
 | 404 | Community not found | `"Cộng đồng không tồn tại."` |
+
+---
+
+### 5.5 `GET /posts/:post_id`
+
+Returns full detail for a single post, including tags, vote totals, optional current user's vote, comment count, and edit count.
+
+#### Path Parameters
+
+| Param | Type | Description |
+|---|---|---|
+| `post_id` | integer | Positive integer post ID |
+
+#### Query Parameters
+
+| Param | Type | Required | Description |
+|---|---|:---:|---|
+| `user_id` | integer | ❌ | Optional viewer user ID to resolve `user_vote` (`1`, `-1`, or `0`) |
+
+#### Example Request
+
+```
+GET /api/posts/1?user_id=2
+```
+
+#### Success Response `200`
+
+```json
+{
+  "success": true,
+  "data": {
+    "post_id":            1,
+    "comm_id":            1,
+    "community_name":     "HCMUT Community",
+    "forum_name":         "Hỏi đáp học tập",
+    "user_id":            1,
+    "author_username":    "mai.dang",
+    "author_fullname":    "Đặng Thị Hoàng Mai",
+    "content":            "Có ai có đề cương ôn tập môn Hệ cơ sở dữ liệu HK261 không ạ? ...",
+    "created_time":       "2026-10-01T08:15:00",
+    "discussion_item_id": 101,
+    "tags":               ["Cơ sở dữ liệu", "Ôn thi"],
+    "tag_ids":            [1, 3],
+    "upvotes":            3,
+    "downvotes":          0,
+    "votes_count":        3,
+    "user_vote":          1,
+    "comments_count":     3,
+    "edit_count":         5
+  }
+}
+```
+
+#### Error Responses
+
+| HTTP | Trigger | `error` message |
+|---|---|---|
+| 400 | Non-positive / non-integer `post_id` | `"Invalid path param: post_id"` |
+| 404 | Post does not exist | `"Bài viết không tồn tại trong hệ thống!"` |
+
+---
+
+### 5.6 `POST /posts/:post_id/vote`
+
+Toggles, switches, or removes a user's upvote/downvote on a post in the `Votes` table.
+
+**Toggle behavior**:
+- If `direction === 0`, or `direction` matches the user's existing vote (`1` or `-1`), the vote row is removed (`user_vote: 0`).
+- If `direction` is `1` or `-1` and differs from the existing vote (or no vote exists yet), the vote is inserted/updated (`user_vote: direction`).
+
+#### Path Parameters
+
+| Param | Type | Description |
+|---|---|---|
+| `post_id` | integer | Positive integer post ID |
+
+#### Request Body
+
+```json
+{
+  "user_id":   2,
+  "direction": 1
+}
+```
+
+| Field | Type | Required | Notes |
+|---|---|:---:|---|
+| `user_id` | integer | ✅ | Positive integer ID in `AppUser` |
+| `direction` | `1` \| `-1` \| `0` | ✅ | `1` = upvote, `-1` = downvote, `0` = remove vote |
+
+#### Success Response `200`
+
+```json
+{
+  "success": true,
+  "data": {
+    "post_id":     1,
+    "user_id":     2,
+    "user_vote":   1,
+    "upvotes":     3,
+    "downvotes":   0,
+    "votes_count": 3
+  }
+}
+```
+
+#### Error Responses
+
+| HTTP | Trigger | `error` message |
+|---|---|---|
+| 400 | Non-positive / non-integer `post_id` | `"Invalid path param: post_id"` |
+| 400 | Missing or invalid `user_id` | `"Missing or invalid required field: user_id"` |
+| 400 | `direction` not `1`, `-1`, or `0` | `"Invalid field: direction must be 1, -1, or 0"` |
+| 404 | Post does not exist | `"Bài viết không tồn tại trong hệ thống!"` |
+| 404 | User does not exist | `"Người dùng không tồn tại trong hệ thống!"` |
+
+---
+
+### 5.7 `GET /posts/:post_id/comments`
+
+Lists all comments for a post ordered chronologically (`created_date ASC, comment_id ASC`), including author details, upvote/downvote totals, and edit counts.
+
+#### Path Parameters
+
+| Param | Type | Description |
+|---|---|---|
+| `post_id` | integer | Positive integer post ID |
+
+#### Example Request
+
+```
+GET /api/posts/14/comments
+```
+
+#### Success Response `200`
+
+```json
+{
+  "success": true,
+  "data": [
+    {
+      "post_id":            14,
+      "comment_id":         1,
+      "content":            "Ăn rồi, nước dùng ngon, 35 nghìn một tô.",
+      "created_date":       "2026-11-06T13:00:00",
+      "user_id":            5,
+      "parent_id":          null,
+      "discussion_item_id": 233,
+      "author_username":    "huy.pham",
+      "author_fullname":    "Phạm Gia Huy",
+      "upvotes":            1,
+      "downvotes":          0,
+      "edit_count":         0
+    },
+    {
+      "post_id":            14,
+      "comment_id":         2,
+      "content":            "Buổi tối quán có bán không bạn?",
+      "created_date":       "2026-11-06T18:00:00",
+      "user_id":            6,
+      "parent_id":          null,
+      "discussion_item_id": 234,
+      "author_username":    "linh.vo",
+      "author_fullname":    "Võ Khánh Linh",
+      "upvotes":            0,
+      "downvotes":          0,
+      "edit_count":         0
+    }
+  ]
+}
+```
+
+#### Error Responses
+
+| HTTP | Trigger | `error` message |
+|---|---|---|
+| 400 | Non-positive / non-integer `post_id` | `"Invalid path param: post_id"` |
+| 404 | Post does not exist | `"Bài viết không tồn tại trong hệ thống!"` |
+
+---
+
+### 5.8 `POST /posts/:post_id/comments`
+
+Creates a new root comment or reply on a post inside a database transaction (`DiscussionItem` + `Comment`).
+
+**Business rules enforced**:
+- Caller must exist in `Student`.
+- **RBNN 7** — Caller must be a `MemberOf` the post's community.
+- If `parent_id` is provided, the parent comment must exist within the same `post_id`.
+
+#### Path Parameters
+
+| Param | Type | Description |
+|---|---|---|
+| `post_id` | integer | Positive integer post ID |
+
+#### Request Body
+
+```json
+{
+  "user_id":   5,
+  "content":   "Mình cũng mới ghé quán hôm qua, rất đáng thử!",
+  "parent_id": 1
+}
+```
+
+| Field | Type | Required | Notes |
+|---|---|:---:|---|
+| `user_id` | integer | ✅ | Must be a `Student` and `MemberOf` the post's community |
+| `content` | string | ✅ | Minimum 1 non-whitespace character |
+| `parent_id` | integer \| null | ❌ | Optional parent `comment_id` within the same post |
+
+#### Success Response `201`
+
+```json
+{
+  "success": true,
+  "data": {
+    "post_id":            14,
+    "comment_id":         3,
+    "content":            "Mình cũng mới ghé quán hôm qua, rất đáng thử!",
+    "created_date":       "2026-11-27T12:00:00",
+    "user_id":            5,
+    "parent_id":          1,
+    "discussion_item_id": 300,
+    "author_username":    "huy.pham",
+    "author_fullname":    "Phạm Gia Huy",
+    "upvotes":            0,
+    "downvotes":          0,
+    "edit_count":         0
+  }
+}
+```
+
+#### Error Responses
+
+| HTTP | Trigger | `error` message |
+|---|---|---|
+| 400 | Non-positive / non-integer `post_id` | `"Invalid path param: post_id"` |
+| 400 | Missing or invalid `user_id` | `"Missing or invalid required field: user_id"` |
+| 400 | Missing or whitespace-only `content` | `"Missing or invalid required field: content"` |
+| 400 | Non-positive / non-integer `parent_id` | `"Invalid field: parent_id"` |
+| 404 | Post does not exist | `"Bài viết không tồn tại trong hệ thống!"` |
+| 404 | `parent_id` not found in post | `"Bình luận cha không tồn tại trong bài viết này!"` |
+| 422 | User does not exist or not a student | `"Từ chối quyền: Người dùng không tồn tại hoặc không phải là sinh viên!"` |
+| 422 | User not member of community (RBNN 7) | `"Từ chối quyền: Bạn chưa tham gia cộng đồng này nên không thể bình luận (RBNN 7)!"` |
 
 ---
 

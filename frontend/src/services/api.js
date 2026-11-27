@@ -254,6 +254,23 @@ export const postService = {
     const res = await api.get('/posts/search', { params });
     return unwrapProcedureRows(res.data.data);
   },
+  getPostDetail: async (postId, userId = null) => {
+    const params = userId ? { user_id: userId } : {};
+    const res = await api.get(`/posts/${postId}`, { params });
+    return res.data.data;
+  },
+  votePost: async (postId, { user_id, direction }) => {
+    const res = await api.post(`/posts/${postId}/vote`, { user_id, direction });
+    return res.data.data;
+  },
+  getComments: async (postId) => {
+    const res = await api.get(`/posts/${postId}/comments`);
+    return res.data.data || [];
+  },
+  createComment: async (postId, { user_id, content, parent_id = null }) => {
+    const res = await api.post(`/posts/${postId}/comments`, { user_id, content, parent_id });
+    return res.data.data;
+  },
   createPost: async ({ user_id, comm_id, forum_name, content, tag_ids }) => {
     const res = await api.post('/posts', { user_id, comm_id, forum_name, content, tag_ids });
     return res.data;

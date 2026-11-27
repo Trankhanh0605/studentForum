@@ -7,8 +7,6 @@ const KEYS = {
   MODERATION_QUEUE: 'sf_ui_moderation_queue',
   SAVED_POSTS: 'sf_ui_saved_posts',
   SUBSCRIPTIONS: 'sf_ui_subscriptions',
-  COMMENTS: 'sf_ui_comments',
-  VOTES: 'sf_ui_votes',
   DRAFTS: 'sf_ui_post_draft',
   MEMBERSHIPS: 'sf_ui_memberships',
   MEMBER_DELTAS: 'sf_ui_member_deltas',
@@ -83,29 +81,6 @@ const DEFAULT_MODERATION_QUEUE = [
   { id: 'm-2', post_id: null, title: 'Spam link posted here', author: 'Anonymous student', time: 'recent', summary: 'Reported by 3 community members.', status: 'flagged', bannedDays: 0 },
   { id: 'm-3', post_id: null, title: 'Off-topic argument', author: 'Minh Nguyen', time: 'recent', summary: 'Review the discussion and choose an appropriate action.', status: 'flagged', bannedDays: 0 },
 ];
-
-const DEFAULT_COMMENTS = {
-  1: [
-    {
-      id: 'c-1',
-      author: 'Minh Nguyen',
-      time: '1h ago',
-      content: 'Keep the API contract clear first. Agree on request/response formats before splitting tasks.',
-      upvotes: 12,
-      edited: true,
-      parentId: null,
-    },
-    {
-      id: 'c-2',
-      author: 'Linh Pham',
-      time: '35m ago',
-      content: 'Agreed. A small shared API document helps prevent integration surprises.',
-      upvotes: 4,
-      edited: false,
-      parentId: 'c-1',
-    },
-  ],
-};
 
 function load(key, fallback) {
   try {
@@ -225,35 +200,6 @@ export const uiStore = {
     const list = load(KEYS.SUBSCRIPTIONS, ['forum:Hỏi đáp học tập']);
     const next = list.includes(key) ? list.filter((x) => x !== key) : [...list, key];
     save(KEYS.SUBSCRIPTIONS, next);
-    return next;
-  },
-
-  getComments: (postId) => {
-    const map = load(KEYS.COMMENTS, DEFAULT_COMMENTS);
-    return map[postId] || map[1] || [];
-  },
-  addComment: (postId, { author, content, parentId = null }) => {
-    const map = load(KEYS.COMMENTS, DEFAULT_COMMENTS);
-    const current = map[postId] || [...(map[1] || [])];
-    const nextComment = {
-      id: `c-${Date.now()}`,
-      author,
-      time: 'Just now',
-      content,
-      upvotes: 1,
-      edited: false,
-      parentId,
-    };
-    const nextMap = { ...map, [postId]: [...current, nextComment] };
-    save(KEYS.COMMENTS, nextMap);
-    return nextMap[postId];
-  },
-
-  getVotes: () => load(KEYS.VOTES, {}),
-  setVote: (itemKey, direction) => {
-    const map = load(KEYS.VOTES, {});
-    const next = { ...map, [itemKey]: map[itemKey] === direction ? 0 : direction };
-    save(KEYS.VOTES, next);
     return next;
   },
 

@@ -88,10 +88,15 @@ const SORTS = {
 
 const formatRelativeTime = (post) => {
   if (post.time_label) return post.time_label;
-  if (!post.created_time) return '2h';
+  if (!post.created_time) return '';
   const d = new Date(post.created_time);
   if (Number.isNaN(d.getTime())) return String(post.created_time);
-  return d.toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' });
+  const dd = String(d.getDate()).padStart(2, '0');
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const yyyy = d.getFullYear();
+  const hh = String(d.getHours()).padStart(2, '0');
+  const min = String(d.getMinutes()).padStart(2, '0');
+  return `${dd}/${mm}/${yyyy} ${hh}:${min}`;
 };
 
 const splitContent = (post) => {
@@ -114,11 +119,18 @@ const splitContent = (post) => {
 };
 
 const getPostTags = (post) => {
-  if (Array.isArray(post.tags) && post.tags.length > 0) return post.tags;
-  if (typeof post.tags === 'string' && post.tags.trim()) {
-    return post.tags.split(',').map((s) => s.trim());
+  if (Array.isArray(post.tags) && post.tags.length > 0) {
+    return post.tags
+      .map((t) => (typeof t === 'string' ? t : t?.tag_name || ''))
+      .filter(Boolean);
   }
-  return ['Database', 'Web Dev'];
+  if (typeof post.tags === 'string' && post.tags.trim()) {
+    return post.tags
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+  }
+  return [];
 };
 
 const readIsMember = (commId, userId, version) =>
@@ -312,13 +324,13 @@ export default function PostManagementPage() {
       ? Number(community.num_participants).toLocaleString('en-US')
       : '2,481';
 
-  const renderPostCard = (post, index = 0) => {
+  const renderPostCard = (post) => {
     const { title, body } = splitContent(post);
     const tags = getPostTags(post);
     const saved = savedIds.includes(Number(post.post_id));
     const forumSlug = (post.forum_name || 'ComputerScience').replace(/\s+/g, '');
-    const votesCount = post.votes_count ?? [24, 18, 31][index % 3];
-    const commentsCount = post.comments_count ?? [8, 12, 15][index % 3];
+    const votesCount = Number(post.votes_count ?? 0);
+    const commentsCount = Number(post.comments_count ?? 0);
 
     return (
       <article key={post.post_id} className={`${card} p-5 hover:border-[#c9d8e5] transition`}>
@@ -362,16 +374,18 @@ export default function PostManagementPage() {
           )}
         </Link>
 
-        <div className="flex flex-wrap items-center gap-2 mt-3.5">
-          {tags.map((tag) => (
-            <span
-              key={tag}
-              className="bg-[#eaf3f9] text-[#2e6f9f] text-[11px] font-semibold px-3 py-1 rounded-full"
-            >
-              {tag}
-            </span>
-          ))}
-        </div>
+        {tags.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 mt-3.5">
+            {tags.map((tag) => (
+              <span
+                key={tag}
+                className="bg-[#eaf3f9] text-[#2e6f9f] text-[11px] font-semibold px-3 py-1 rounded-full"
+              >
+                {tag}
+              </span>
+            ))}
+          </div>
+        )}
 
         <div className="flex items-center gap-2 mt-3 text-[11px] text-[#667789] font-medium">
           <span>▲ {votesCount} votes</span>
@@ -452,7 +466,11 @@ export default function PostManagementPage() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => navigate('/posts/new')}
+                      onClick={() => {
+                        const qs = new URLSearchParams({ comm_id: String(commId) });
+                        if (forumName) qs.set('forum', forumName);
+                        navigate(`/posts/new?${qs.toString()}`);
+                      }}
                       className="bg-[#4d8dba] hover:bg-[#3f79a2] text-white text-[12px] font-semibold px-5 py-2.5 rounded-[8px] inline-flex items-center justify-center gap-1.5 text-center transition cursor-pointer"
                     >
                       <Plus className="w-3.5 h-3.5" /> Create a post
@@ -488,7 +506,7 @@ export default function PostManagementPage() {
               </div>
 
               <div className="space-y-3.5">
-                {sortedPosts.slice(0, 3).map((p, idx) => renderPostCard(p, idx))}
+                {sortedPosts.slice(0, 3).map((p) => renderPostCard(p))}
               </div>
 
               <p className="text-[11px] text-[#667789] pt-1">
@@ -585,7 +603,7 @@ export default function PostManagementPage() {
               )}
 
               <div className={`space-y-3.5 ${loading ? 'opacity-60' : ''}`}>
-                {sortedPosts.map((p, idx) => renderPostCard(p, idx))}
+                {sortedPosts.map((p) => renderPostCard(p))}
               </div>
             </>
           )}
