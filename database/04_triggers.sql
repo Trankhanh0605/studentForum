@@ -1,6 +1,10 @@
+DROP TRIGGER IF EXISTS age_over_18;
+DROP TRIGGER IF EXISTS user_email_domain_valid;
+DROP TRIGGER IF EXISTS post_date_after_forum;
+
 DELIMITER |
 
-CREATE TRIGGER IF NOT EXISTS age_over_18
+CREATE TRIGGER age_over_18
 BEFORE INSERT ON AppUser
 FOR EACH ROW
 BEGIN
@@ -11,7 +15,7 @@ BEGIN
 END|
 
 
-CREATE TRIGGER IF NOT EXISTS user_email_domain_valid
+CREATE TRIGGER user_email_domain_valid
 BEFORE INSERT ON AppUser
 FOR EACH ROW
 BEGIN
@@ -21,7 +25,7 @@ BEGIN
     END IF;
 END|
 
-CREATE TRIGGER IF NOT EXISTS post_date_after_forum
+CREATE TRIGGER post_date_after_forum
 BEFORE INSERT ON Post
 FOR EACH ROW
 BEGIN

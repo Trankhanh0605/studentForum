@@ -1,3 +1,5 @@
+SET NAMES utf8mb4;
+
 DROP FUNCTION IF EXISTS fn_CalculateUserReputation;
 
 CREATE FUNCTION fn_CalculateUserReputation(p_user_id INT)

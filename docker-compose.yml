@@ -1,16 +1,28 @@
 services:
   db:
     image: mysql:9.7
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
     environment:
       - MYSQL_USER=${DB_USER}
       - MYSQL_PASSWORD=${DB_PASSWORD}
       - MYSQL_DATABASE=${DB_SCHEMA}
       - MYSQL_ROOT_PASSWORD=${DB_ROOT_PASSWORD}
+    ports:
+      - "3306:3306"
     volumes:
       - ./data/db:/var/lib/mysql
+      - ./database/01_schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+      - ./database/02_seed_data.sql:/docker-entrypoint-initdb.d/02_seed_data.sql:ro
+      - ./database/03_procedures_crud.sql:/docker-entrypoint-initdb.d/03_procedures_crud.sql:ro
+      - ./database/04_triggers.sql:/docker-entrypoint-initdb.d/04_triggers.sql:ro
+      - ./database/05_procedures_queries.sql:/docker-entrypoint-initdb.d/05_procedures_queries.sql:ro
+      - ./database/06_functions.sql:/docker-entrypoint-initdb.d/06_functions.sql:ro
     networks:
       internal_net:
         aliases: [database]
+      public_net:
 
   phpmyadmin:
     image: phpmyadmin:5.2

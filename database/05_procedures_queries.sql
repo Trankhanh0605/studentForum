@@ -1,4 +1,6 @@
 
+SET NAMES utf8mb4;
+
 DROP PROCEDURE IF EXISTS sp_GetPostsByForum;
 DROP PROCEDURE IF EXISTS sp_GetActiveAuthorsStats;
 

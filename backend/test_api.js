@@ -188,7 +188,7 @@ require.cache[dbPath] = {
   id: dbPath,
   filename: dbPath,
   loaded: true,
-  exports: mockPool
+  exports: { pool: mockPool }
 };
 
 // Require server with mocked DB

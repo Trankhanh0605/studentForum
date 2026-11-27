@@ -1,6 +1,6 @@
 const express = require('express');
 const crypto = require('crypto');
-const pool = require('../config/db');
+const { pool } = require('../config/db');
 
 const router = express.Router();
 

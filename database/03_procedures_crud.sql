@@ -1,3 +1,5 @@
+SET NAMES utf8mb4;
+
 -- MỤC 2.1: THỦ TỤC CRUD TRÊN BẢNG POST
 
 DROP PROCEDURE IF EXISTS sp_InsertPost;

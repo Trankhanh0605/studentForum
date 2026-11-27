@@ -1,6 +1,6 @@
 const express = require('express');
 const router = express.Router();
-const pool = require('../config/db');
+const { pool } = require('../config/db');
 
 // [Member 1 - Trần Nguyễn Khánh]
 // Metadata Endpoints for UI Dropdowns & Selects (Màn hình 3.1 & 3.2)
