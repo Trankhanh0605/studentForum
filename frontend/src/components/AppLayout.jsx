@@ -29,9 +29,19 @@ export default function AppLayout({
 
   const resolvedActive = activeNav || (() => {
     if (location.pathname === '/posts/new' || location.pathname === '/forums/propose') return 'communities';
-    if (location.pathname === '/analytics') return 'activity';
-    if (location.pathname === '/admin/community') return 'forum-requests';
-    if (location.pathname === '/admin/forum') return 'posts-comments';
+    if (location.pathname === '/analytics') return sidebarMode === 'community-admin' ? 'overview' : sidebarMode === 'forum-admin' ? 'forum-overview' : 'activity';
+    if (location.pathname === '/notifications') return 'subscriptions';
+    if (location.pathname === '/admin/community') {
+      if (location.search.includes('tab=members')) return 'community-members';
+      if (location.search.includes('tab=settings')) return 'community-settings';
+      return 'forum-requests';
+    }
+    if (location.pathname === '/admin/forum') {
+      if (location.search.includes('tab=members')) return 'members';
+      if (location.search.includes('tab=settings')) return 'forum-settings';
+      return 'posts-comments';
+    }
+    if (location.pathname === '/posts' && location.search.includes('filter=saved')) return 'saved';
     if (location.pathname === '/posts' && location.search.includes('comm_id')) return 'communities';
     return 'home';
   })();

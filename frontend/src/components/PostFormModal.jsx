@@ -5,9 +5,6 @@ import { communityService, extractApiError, postService, tagService } from '../s
 
 const MIN_CONTENT = 10;
 
-// Màn hình 3.1 — Thêm (sp_InsertPost) / Sửa (sp_UpdatePost) bài viết.
-// mode="create": chọn cộng đồng, diễn đàn, nội dung, tag. mode="edit": chỉ sửa nội dung (sp_UpdatePost chỉ nhận content).
-// Parent nên render kèm key khác nhau mỗi lần mở để form được khởi tạo lại.
 export default function PostFormModal({
   isOpen,
   onClose,
@@ -31,7 +28,6 @@ export default function PostFormModal({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
-  // Dữ liệu cho dropdown / tag: GET /communities, GET /tags
   useEffect(() => {
     if (!isOpen || isEdit) return undefined;
     let alive = true;
@@ -48,7 +44,6 @@ export default function PostFormModal({
     };
   }, [isOpen, isEdit]);
 
-  // GET /communities/:id/forums mỗi khi đổi cộng đồng
   useEffect(() => {
     if (!isOpen || isEdit || !commId) return undefined;
     let alive = true;
@@ -57,7 +52,9 @@ export default function PostFormModal({
       .then((rows) => {
         if (!alive) return;
         setForums(rows);
-        setForumName((prev) => (rows.some((f) => f.forum_name === prev) ? prev : rows[0]?.forum_name || ''));
+        setForumName((prev) =>
+          rows.some((f) => f.forum_name === prev) ? prev : rows[0]?.forum_name || ''
+        );
       })
       .catch((err) => alive && setError(extractApiError(err)));
     return () => {
@@ -67,7 +64,6 @@ export default function PostFormModal({
 
   if (!isOpen) return null;
 
-  // Validate phía client — khớp CHAR_LENGTH(TRIM(content)) >= 10 trong sp_InsertPost/sp_UpdatePost (RBNN 5)
   const trimmedLength = content.trim().length;
   const contentOk = trimmedLength >= MIN_CONTENT;
   const tagsOk = isEdit || selectedTagIds.length >= 1;
@@ -76,7 +72,9 @@ export default function PostFormModal({
   const canSubmit = contentOk && tagsOk && forumOk && !unchanged && !submitting;
 
   const toggleTag = (tagId) => {
-    setSelectedTagIds((prev) => (prev.includes(tagId) ? prev.filter((id) => id !== tagId) : [...prev, tagId]));
+    setSelectedTagIds((prev) =>
+      prev.includes(tagId) ? prev.filter((id) => id !== tagId) : [...prev, tagId]
+    );
   };
 
   const handleClose = () => {
@@ -88,7 +86,7 @@ export default function PostFormModal({
     setTouched(true);
     if (!canSubmit) return;
     if (!currentUser?.user_id) {
-      setError('Bạn cần đăng nhập trước khi đăng hoặc sửa bài viết.');
+      setError('Please sign in before creating or editing a post.');
       return;
     }
 
@@ -113,8 +111,7 @@ export default function PostFormModal({
       onSaved?.(res?.data);
       onClose?.();
     } catch (err) {
-      // HTTP 422 từ SQLSTATE 45000: RBNN 6, 7, 10, 11...
-      setError(extractApiError(err, isEdit ? 'Không thể cập nhật bài viết.' : 'Không thể đăng bài viết.'));
+      setError(extractApiError(err, isEdit ? 'Unable to update post.' : 'Unable to create post.'));
     } finally {
       setSubmitting(false);
     }
@@ -138,14 +135,20 @@ export default function PostFormModal({
         <div className="flex items-center justify-between px-6 py-4 border-b border-[#e1e8ef]">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-[8px] bg-[#eaf3f9] flex items-center justify-center">
-              {isEdit ? <PencilLine className="w-4 h-4 text-[#2e6f9f]" /> : <PlusCircle className="w-4 h-4 text-[#2e6f9f]" />}
+              {isEdit ? (
+                <PencilLine className="w-4 h-4 text-[#2e6f9f]" />
+              ) : (
+                <PlusCircle className="w-4 h-4 text-[#2e6f9f]" />
+              )}
             </div>
             <div>
               <h2 className="text-[16px] font-bold text-[#182433]">
-                {isEdit ? `Chỉnh sửa bài viết #${post?.post_id}` : 'Đăng bài viết mới'}
+                {isEdit ? `Edit post #${post?.post_id}` : 'Create a new post'}
               </h2>
               <p className="text-[11px] text-[#667789]">
-                {isEdit ? 'Gọi thủ tục sp_UpdatePost' : 'Gọi thủ tục sp_InsertPost'}
+                {isEdit
+                  ? 'Update your discussion content'
+                  : 'Share a question or discussion with your community'}
               </p>
             </div>
           </div>
@@ -153,7 +156,7 @@ export default function PostFormModal({
             type="button"
             onClick={handleClose}
             className="p-1 text-[#667789] hover:text-[#182433] cursor-pointer"
-            aria-label="Đóng"
+            aria-label="Close"
           >
             <X className="w-4 h-4" />
           </button>
@@ -165,15 +168,12 @@ export default function PostFormModal({
               <span className="font-semibold text-[#182433]">{post?.community_name}</span>
               {' / '}
               <span className="font-semibold text-[#182433]">{post?.forum_name}</span>
-              <span className="block mt-1 text-[11px]">
-                Mỗi lần lưu sẽ ghi nội dung cũ vào PostEdit — tối đa 5 lần sửa (RBNN 10).
-              </span>
             </div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label htmlFor="pf-comm" className={labelClass}>
-                  Cộng đồng đích <span className="text-[#c04b4b]">*</span>
+                  Community
                 </label>
                 <select
                   id="pf-comm"
@@ -181,7 +181,7 @@ export default function PostFormModal({
                   value={commId}
                   onChange={(e) => setCommId(Number(e.target.value))}
                 >
-                  {communities.length === 0 && <option value={commId}>Đang tải...</option>}
+                  {communities.length === 0 && <option value={commId}>Loading...</option>}
                   {communities.map((c) => (
                     <option key={c.comm_id} value={c.comm_id}>
                       {c.com_name}
@@ -191,7 +191,7 @@ export default function PostFormModal({
               </div>
               <div>
                 <label htmlFor="pf-forum" className={labelClass}>
-                  Diễn đàn <span className="text-[#c04b4b]">*</span>
+                  Forum
                 </label>
                 <select
                   id="pf-forum"
@@ -199,7 +199,7 @@ export default function PostFormModal({
                   value={forumName}
                   onChange={(e) => setForumName(e.target.value)}
                 >
-                  {forums.length === 0 && <option value="">Không có diễn đàn</option>}
+                  {forums.length === 0 && <option value="">No forums available</option>}
                   {forums.map((f) => (
                     <option key={f.forum_name} value={f.forum_name}>
                       {f.forum_name}
@@ -207,7 +207,7 @@ export default function PostFormModal({
                   ))}
                 </select>
                 {touched && !forumOk && (
-                  <p className="text-[11px] text-[#c04b4b] mt-1">Vui lòng chọn diễn đàn.</p>
+                  <p className="text-[11px] text-[#c04b4b] mt-1">Please select a forum.</p>
                 )}
               </div>
             </div>
@@ -215,37 +215,33 @@ export default function PostFormModal({
 
           <div>
             <label htmlFor="pf-content" className={labelClass}>
-              Nội dung bài viết <span className="text-[#c04b4b]">*</span>
+              Content
             </label>
             <textarea
               id="pf-content"
               rows={6}
               className={`${inputClass} resize-y leading-relaxed`}
-              placeholder="Nhập câu hỏi, thắc mắc hoặc nội dung thảo luận..."
+              placeholder="Describe the problem, add context, and explain what you have tried..."
               value={content}
               onChange={(e) => setContent(e.target.value)}
               onBlur={() => setTouched(true)}
             />
-            <div className="flex items-center justify-between mt-1.5 text-[11px]">
-              <span className={contentOk ? 'text-[#16856b]' : 'text-[#c04b4b]'}>
-                {contentOk
-                  ? 'RBNN 5 đạt yêu cầu ✓'
-                  : `Nội dung phải có ít nhất ${MIN_CONTENT} ký tự (không tính khoảng trắng đầu/cuối) — RBNN 5`}
-              </span>
-              <span className="text-[#667789]">
-                {trimmedLength} / {MIN_CONTENT}
-              </span>
-            </div>
+            {touched && !contentOk && (
+              <p className="text-[11px] text-[#c04b4b] mt-1.5">
+                Content must be at least {MIN_CONTENT} characters.
+              </p>
+            )}
             {unchanged && touched && (
-              <p className="text-[11px] text-[#b7791f] mt-1">Nội dung mới phải khác nội dung hiện tại.</p>
+              <p className="text-[11px] text-[#b7791f] mt-1">
+                Updated content must differ from the current content.
+              </p>
             )}
           </div>
 
           {!isEdit && (
             <div>
               <span className={labelClass}>
-                Tags <span className="text-[#667789] font-normal">· bắt buộc chọn ít nhất 1</span>{' '}
-                <span className="text-[#c04b4b]">*</span>
+                Tags <span className="text-[#667789] font-normal">· at least one required</span>
               </span>
               <div className="flex flex-wrap gap-2">
                 {tags.map((t) => {
@@ -267,11 +263,10 @@ export default function PostFormModal({
                     </button>
                   );
                 })}
-                {tags.length === 0 && <span className="text-[11px] text-[#667789]">Đang tải tags...</span>}
               </div>
               {touched && !tagsOk && (
                 <p className="text-[11px] text-[#c04b4b] mt-1.5">
-                  Bài viết bắt buộc phải gắn ít nhất 1 tag.
+                  Add at least one tag before publishing.
                 </p>
               )}
             </div>
@@ -285,16 +280,16 @@ export default function PostFormModal({
             type="button"
             onClick={handleClose}
             disabled={submitting}
-            className="bg-white border border-[#e1e8ef] text-[#2e6f9f] text-[12px] font-semibold px-4 py-2 rounded-[8px] hover:bg-[#f5f8fb] cursor-pointer"
+            className="bg-white border border-[#e1e8ef] text-[#182433] text-[12px] font-semibold px-4 py-2 rounded-[8px] hover:bg-[#f5f8fb] cursor-pointer"
           >
-            Hủy bỏ
+            Cancel
           </button>
           <button
             type="submit"
             disabled={!canSubmit}
             className="bg-[#4d8dba] hover:bg-[#3f79a2] text-white text-[12px] font-semibold px-4 py-2 rounded-[8px] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
           >
-            {submitting ? 'Đang lưu...' : isEdit ? 'Lưu thay đổi' : 'Đăng bài viết'}
+            {submitting ? 'Saving...' : isEdit ? 'Save changes' : 'Publish post'}
           </button>
         </div>
       </form>

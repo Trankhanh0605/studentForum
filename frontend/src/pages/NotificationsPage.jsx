@@ -60,7 +60,7 @@ export default function NotificationsPage() {
   };
 
   return (
-    <AppLayout sidebarMode="student" activeNav="home">
+    <AppLayout sidebarMode="student" activeNav="subscriptions">
       <div className="max-w-[920px]">
         <div className="text-[11px] text-[#667789] font-medium">
           <Link to="/posts" className="hover:text-[#2e6f9f]">

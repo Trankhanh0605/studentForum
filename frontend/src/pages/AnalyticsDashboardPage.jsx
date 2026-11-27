@@ -5,10 +5,8 @@ import {
   BarChart3,
   CheckCircle2,
   AlertTriangle,
-  Database,
   Loader2,
   RefreshCw,
-  ShieldCheck,
   TrendingUp,
 } from 'lucide-react';
 import AppLayout from '../components/AppLayout';
@@ -280,19 +278,16 @@ export default function AnalyticsDashboardPage() {
               <Link to="/posts" className="hover:text-[#2e6f9f]">
                 Home
               </Link>{' '}
-              / <span>My activity</span> /{' '}
-              <span className="text-[#182433]">Analytics &amp; Reputation</span>
+              / <span>My activity</span>
             </div>
             <h1 className="mt-1.5 text-[28px] font-bold text-[#182433] tracking-tight">
-              Analytics &amp; Student Reputation
+              My activity &amp; reputation
             </h1>
             <p className="mt-1 text-[12px] text-[#667789]">
-              Active author statistics, net vote reputation, and forum moderation eligibility
-              powered by MySQL Stored Procedures &amp; Functions.
+              Active author statistics, community reputation, and forum moderation eligibility.
             </p>
           </div>
 
-          {/* Khối 1: Bảng xếp hạng tác giả tích cực — CALL sp_GetActiveAuthorsStats */}
           <section className="bg-white border border-[#e1e8ef] rounded-[12px] p-5 sm:p-6">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
@@ -301,13 +296,9 @@ export default function AnalyticsDashboardPage() {
                   <h2 className="text-[16px] font-bold text-[#182433]">
                     Active Authors Leaderboard
                   </h2>
-                  <span className="text-[10px] font-semibold px-2.5 py-0.5 rounded-full bg-[#eaf3f9] text-[#2e6f9f]">
-                    sp_GetActiveAuthorsStats
-                  </span>
                 </div>
                 <p className="text-[12px] text-[#667789] mt-0.5">
-                  Filters posts via WHERE before grouping, then filters aggregated author metrics
-                  via GROUP BY &amp; HAVING.
+                  Top contributors ranked by total posts and community upvotes.
                 </p>
               </div>
 
@@ -355,7 +346,7 @@ export default function AnalyticsDashboardPage() {
             >
               <div>
                 <label htmlFor="an-comm" className="block text-[11px] font-bold text-[#182433] mb-1">
-                  Community (WHERE)
+                  Community
                 </label>
                 <select
                   id="an-comm"
@@ -375,7 +366,7 @@ export default function AnalyticsDashboardPage() {
 
               <div>
                 <label htmlFor="an-date" className="block text-[11px] font-bold text-[#182433] mb-1">
-                  From date (WHERE)
+                  From date
                 </label>
                 <input
                   id="an-date"
@@ -388,7 +379,7 @@ export default function AnalyticsDashboardPage() {
 
               <div>
                 <label htmlFor="an-min-posts" className="block text-[11px] font-bold text-[#182433] mb-1">
-                  Min posts (HAVING)
+                  Min posts
                 </label>
                 <input
                   id="an-min-posts"
@@ -403,7 +394,7 @@ export default function AnalyticsDashboardPage() {
 
               <div>
                 <label htmlFor="an-min-upvotes" className="block text-[11px] font-bold text-[#182433] mb-1">
-                  Min upvotes (HAVING)
+                  Min upvotes
                 </label>
                 <input
                   id="an-min-upvotes"
@@ -422,7 +413,7 @@ export default function AnalyticsDashboardPage() {
                 className="w-full lg:w-auto bg-[#4d8dba] hover:bg-[#3f79a2] disabled:opacity-60 text-white text-[12px] font-semibold rounded-[8px] px-4 py-2 inline-flex items-center justify-center gap-2 text-center whitespace-nowrap transition cursor-pointer"
               >
                 {loadingAuthors && <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />}
-                <span>Run procedure</span>
+                <span>Apply filters</span>
               </button>
             </form>
 
@@ -446,21 +437,20 @@ export default function AnalyticsDashboardPage() {
                     <tr>
                       <td colSpan={7} className="py-8 text-center text-[#667789]">
                         <Loader2 className="w-5 h-5 animate-spin inline-block mr-2 text-[#4d8dba]" />
-                        Executing sp_GetActiveAuthorsStats on {selectedCommName}...
+                        Loading active authors for {selectedCommName}...
                       </td>
                     </tr>
                   ) : authorsError ? (
                     <tr>
                       <td colSpan={7} className="py-8 text-center text-[#667789]">
-                        Chưa thể hiển thị bảng xếp hạng. Hãy khởi động Backend API (port 3001) &amp;
-                        MySQL rồi bấm <span className="font-semibold text-[#2e6f9f]">Refresh</span>.
+                        Unable to load leaderboard. Start Backend API (port 3001) &amp; MySQL then
+                        click <span className="font-semibold text-[#2e6f9f]">Refresh</span>.
                       </td>
                     </tr>
                   ) : authors.length === 0 ? (
                     <tr>
                       <td colSpan={7} className="py-8 text-center text-[#667789]">
-                        No student authors satisfied HAVING (total_posts &gt;= {filters.min_posts}{' '}
-                        AND total_upvotes &gt;= {filters.min_upvotes}) in {selectedCommName}.
+                        No student authors matched the current filter criteria in {selectedCommName}.
                       </td>
                     </tr>
                   ) : (
@@ -515,7 +505,7 @@ export default function AnalyticsDashboardPage() {
                               }
                               className="bg-white hover:bg-[#eaf3f9] border border-[#e1e8ef] text-[#2e6f9f] text-[11px] font-semibold px-3 py-1 rounded-[7px] inline-flex items-center justify-center text-center transition cursor-pointer"
                             >
-                              Inspect UDFs
+                              View details
                             </button>
                           </td>
                         </tr>
@@ -527,9 +517,7 @@ export default function AnalyticsDashboardPage() {
             </div>
           </section>
 
-          {/* Khối 2 & 3: Hai hàm SQL ở Mục 2.4 */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-            {/* Khối 2: fn_CalculateUserReputation */}
             <section className="bg-white border border-[#e1e8ef] rounded-[12px] p-5 flex flex-col justify-between">
               <div>
                 <div className="flex items-center gap-2">
@@ -539,9 +527,7 @@ export default function AnalyticsDashboardPage() {
                   </h2>
                 </div>
                 <p className="text-[11px] text-[#667789] mt-0.5">
-                  Calls{' '}
-                  <code className="text-[#2e6f9f] font-semibold">fn_CalculateUserReputation</code>{' '}
-                  across UNION of Post &amp; Comment votes (+1 upvote, -1 downvote).
+                  Calculate total user reputation across post and comment votes.
                 </p>
 
                 <form
@@ -553,7 +539,7 @@ export default function AnalyticsDashboardPage() {
                 >
                   <div>
                     <label htmlFor="rep-seed" className="block text-[11px] font-bold text-[#182433] mb-1">
-                      Quick select seed user
+                      Quick select user
                     </label>
                     <select
                       id="rep-seed"
@@ -571,7 +557,7 @@ export default function AnalyticsDashboardPage() {
                       }}
                       className={inputClass}
                     >
-                      <option value="">-- Custom user_id --</option>
+                      <option value="">-- Custom user ID --</option>
                       {DEMO_USERS.map((u) => (
                         <option key={u.user_id} value={u.user_id}>
                           #{u.user_id} {u.fullName} (@{u.username})
@@ -583,7 +569,7 @@ export default function AnalyticsDashboardPage() {
                   <div className="flex items-end gap-2.5">
                     <div className="flex-1">
                       <label htmlFor="rep-uid" className="block text-[11px] font-bold text-[#182433] mb-1">
-                        User ID (test 1..13 or 999 for 404)
+                        User ID
                       </label>
                       <input
                         id="rep-uid"
@@ -614,7 +600,7 @@ export default function AnalyticsDashboardPage() {
                   <div className="flex items-center justify-between gap-3">
                     <div>
                       <div className="text-[11px] font-semibold text-[#667789]">
-                        AppUser #{repResult.user_id}
+                        User #{repResult.user_id}
                       </div>
                       <div className="text-[15px] font-bold text-[#182433]">
                         @{repResult.username}
@@ -662,7 +648,6 @@ export default function AnalyticsDashboardPage() {
               )}
             </section>
 
-            {/* Khối 3: fn_CheckStudentModerationEligibility */}
             <section className="bg-white border border-[#e1e8ef] rounded-[12px] p-5 flex flex-col justify-between">
               <div>
                 <div className="flex items-center gap-2">
@@ -672,11 +657,7 @@ export default function AnalyticsDashboardPage() {
                   </h2>
                 </div>
                 <p className="text-[11px] text-[#667789] mt-0.5">
-                  Calls{' '}
-                  <code className="text-[#2e6f9f] font-semibold">
-                    fn_CheckStudentModerationEligibility
-                  </code>{' '}
-                  (SQL Cursor over community posts + Reputation &gt;= 30).
+                  Verify whether a student meets community activity and reputation requirements.
                 </p>
 
                 <div className="mt-3 flex flex-wrap gap-1.5">
@@ -711,7 +692,7 @@ export default function AnalyticsDashboardPage() {
                     }}
                     className="text-[10px] font-semibold px-2.5 py-1 rounded-full bg-[#f5f8fb] hover:bg-[#eaf3f9] text-[#2e6f9f] border border-[#e1e8ef] inline-flex items-center justify-center text-center cursor-pointer"
                   >
-                    #9 duc.hoang (Non-member)
+                    #9 duc.hoang
                   </button>
                   <button
                     type="button"
@@ -720,9 +701,9 @@ export default function AnalyticsDashboardPage() {
                       setModCommId(1);
                       fetchModerationEligibility(11, 1);
                     }}
-                    className="text-[10px] font-semibold px-2.5 py-1 rounded-full bg-[#fde8e8] text-[#c04b4b] border border-[#f8b4b4] inline-flex items-center justify-center text-center cursor-pointer"
+                    className="text-[10px] font-semibold px-2.5 py-1 rounded-full bg-[#f5f8fb] hover:bg-[#eaf3f9] text-[#2e6f9f] border border-[#e1e8ef] inline-flex items-center justify-center text-center cursor-pointer"
                   >
-                    #11 ctsv.hcmut (SQLSTATE 45000)
+                    #11 ctsv.hcmut
                   </button>
                 </div>
 
@@ -735,7 +716,7 @@ export default function AnalyticsDashboardPage() {
                 >
                   <div>
                     <label htmlFor="mod-uid" className="block text-[11px] font-bold text-[#182433] mb-1">
-                      Student user_id
+                      Student ID
                     </label>
                     <input
                       id="mod-uid"
@@ -809,8 +790,7 @@ export default function AnalyticsDashboardPage() {
           </div>
         </div>
 
-        {/* Cột phải 280px đồng bộ chuẩn thiết kế Figma & trang PostManagementPage của Mai */}
-        <aside className="w-full xl:w-[280px] shrink-0 space-y-4 xl:sticky xl:top-[96px]">
+        <aside className="w-full xl:w-[250px] shrink-0 space-y-4 xl:sticky xl:top-[96px]">
           <div className="bg-white border border-[#e1e8ef] rounded-[12px] p-5">
             <h3 className="text-[14px] font-semibold text-[#182433]">Current session</h3>
             <p className="text-[12px] text-[#667789] mt-1">
@@ -830,44 +810,8 @@ export default function AnalyticsDashboardPage() {
               }
               className="mt-3 w-full bg-[#eaf3f9] hover:bg-[#dbeaf5] text-[#2e6f9f] text-[12px] font-semibold rounded-[8px] px-3.5 py-2 inline-flex items-center justify-center text-center transition cursor-pointer"
             >
-              Inspect my own stats
+              View my own stats
             </button>
-          </div>
-
-          <div className="bg-[#eaf3f9] border border-[#d3e5f2] rounded-[12px] p-4 space-y-2.5">
-            <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#2e6f9f] uppercase tracking-wide">
-              <Database className="w-3.5 h-3.5" /> Thủ tục 2.3 &amp; Hàm 2.4
-            </div>
-            <code className="block text-[11px] text-[#182433] break-words leading-relaxed">
-              CALL sp_GetActiveAuthorsStats({filters.comm_id},{' '}
-              {filters.from_date ? `'${filters.from_date} 00:00:00'` : 'NULL'},{' '}
-              {filters.min_posts || 0}, {filters.min_upvotes || 0});
-            </code>
-            <code className="block text-[11px] text-[#182433] break-words leading-relaxed border-t border-[#d3e5f2] pt-2">
-              SELECT fn_CalculateUserReputation({repUserId || 0});
-            </code>
-            <code className="block text-[11px] text-[#182433] break-words leading-relaxed border-t border-[#d3e5f2] pt-2">
-              SELECT fn_CheckStudentModerationEligibility({modUserId || 0}, {modCommId});
-            </code>
-          </div>
-
-          <div className="bg-white border border-[#e1e8ef] rounded-[12px] p-5 space-y-2.5">
-            <div className="flex items-center gap-2">
-              <ShieldCheck className="w-4 h-4 text-[#2e6f9f]" />
-              <h3 className="text-[13px] font-semibold text-[#182433]">SQL Theory Notes</h3>
-            </div>
-            <div className="text-[11px] text-[#667789] space-y-2 leading-relaxed">
-              <div>
-                <span className="font-semibold text-[#182433]">WHERE vs HAVING:</span> WHERE filters
-                Post tuples first; LEFT JOIN Votes + COALESCE preserves 0-upvote authors before
-                HAVING filters groups.
-              </div>
-              <div>
-                <span className="font-semibold text-[#182433]">UNION &amp; Cursor:</span> Reputation
-                sums Votes across UNION of Post &amp; Comment; Eligibility iterates community posts
-                via CURSOR + CONTINUE HANDLER + SIGNAL 45000.
-              </div>
-            </div>
           </div>
 
           <button

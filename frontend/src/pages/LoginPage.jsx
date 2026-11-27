@@ -1,6 +1,6 @@
 import { useState, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Eye, EyeOff, KeyRound, Loader2, ShieldCheck } from 'lucide-react';
+import { Eye, EyeOff, KeyRound, Loader2 } from 'lucide-react';
 import {
   DEMO_USERS,
   authService,
@@ -126,12 +126,9 @@ export default function LoginPage() {
                 <div className="flex items-center gap-2">
                   <KeyRound className="w-4 h-4 text-[#2e6f9f]" />
                   <h2 className="text-[13px] font-bold text-[#182433]">
-                    Seed Accounts (Click to autofill credentials)
+                    Demo Accounts (Click to autofill credentials)
                   </h2>
                 </div>
-                <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#eaf3f9] text-[#2e6f9f]">
-                  02_seed_data.sql
-                </span>
               </div>
 
               <div className="space-y-1.5">
@@ -185,7 +182,7 @@ export default function LoginPage() {
               Sign in to StudentForum
             </h2>
             <p className="mt-1 text-[12px] text-[#667789]">
-              Authenticate against AppUser &amp; resolve Student / CommunityAdmin roles.
+              Use an approved institution email address.
             </p>
 
             <form onSubmit={handleSubmit} className="mt-5 space-y-4" noValidate>
@@ -235,17 +232,13 @@ export default function LoginPage() {
                 </div>
               </div>
 
-              <div className="bg-[#eaf3f9] rounded-[10px] px-4 py-3 flex items-start gap-2.5">
-                <ShieldCheck className="w-4 h-4 text-[#2e6f9f] shrink-0 mt-0.5" />
-                <div>
-                  <div className="text-[12px] font-bold text-[#2e6f9f]">
-                    SHA-256 &amp; Role Hierarchy (RBAC)
-                  </div>
-                  <p className="text-[11px] text-[#2e6f9f] mt-0.5">
-                    Verifies password hash in AppUser, then queries Student and CommunityAdmin
-                    specialization tables.
-                  </p>
+              <div className="bg-[#eaf3f9] rounded-[10px] px-4 py-3">
+                <div className="text-[12px] font-bold text-[#2e6f9f]">
+                  Approved domain check
                 </div>
+                <p className="text-[11px] text-[#2e6f9f] mt-0.5">
+                  We check your email domain against the university whitelist.
+                </p>
               </div>
 
               <div ref={alertAnchorRef}>

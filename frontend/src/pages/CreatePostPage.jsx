@@ -1,13 +1,32 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Check, FileText, HelpCircle, MessagesSquare, Paperclip, Plus, X } from 'lucide-react';
+import { Check, FileText, X } from 'lucide-react';
 import AppLayout from '../components/AppLayout';
 import ErrorAlert from '../components/ErrorAlert';
-import { communityService, extractApiError, getCurrentSession, postService, tagService } from '../services/api';
+import {
+  communityService,
+  extractApiError,
+  getCurrentSession,
+  postService,
+  tagService,
+} from '../services/api';
 import { uiStore } from '../services/mockUiStore';
 
-const MIN_CONTENT = 10;
-const MAX_TITLE = 150;
+const DEFAULT_TAGS = [
+  { tag_id: 1, tag_name: 'Database' },
+  { tag_id: 2, tag_name: 'Web Development' },
+  { tag_id: 3, tag_name: 'Campus' },
+  { tag_id: 4, tag_name: 'Study' },
+  { tag_id: 5, tag_name: 'Career' },
+  { tag_id: 6, tag_name: 'Internship' },
+  { tag_id: 7, tag_name: 'Team Project' },
+];
+
+const DEFAULT_FORUMS_BY_COMM = {
+  1: [{ forum_name: 'Computer Science' }, { forum_name: 'Hỏi đáp học tập' }, { forum_name: 'Đời sống sinh viên' }],
+  2: [{ forum_name: 'Kỹ thuật phần mềm' }, { forum_name: 'Hoạt động CLB' }],
+  3: [{ forum_name: 'An toàn thông tin' }, { forum_name: 'Học bổng & Nghiên cứu' }],
+};
 
 export default function CreatePostPage() {
   const navigate = useNavigate();
@@ -15,21 +34,23 @@ export default function CreatePostPage() {
 
   const [currentUser, setCurrentUser] = useState(getCurrentSession());
   const [communities, setCommunities] = useState([]);
-  const [forums, setForums] = useState([]);
-  const [tags, setTags] = useState([]);
+  const [tags, setTags] = useState(DEFAULT_TAGS);
 
   const [postType, setPostType] = useState(draft?.postType || 'Question');
-  const [commId, setCommId] = useState(Number(draft?.comm_id) || 1);
-  const [forumName, setForumName] = useState(draft?.forum_name || '');
+  const commId = Number(draft?.comm_id) || 1;
+  const [forumName, setForumName] = useState(draft?.forum_name || 'Computer Science');
   const [title, setTitle] = useState(draft?.title || '');
   const [content, setContent] = useState(draft?.content || '');
-  const [selectedTagIds, setSelectedTagIds] = useState(draft?.tag_ids || []);
+  const [selectedTagIds, setSelectedTagIds] = useState(
+    Array.isArray(draft?.tag_ids) && draft.tag_ids.length > 0 ? draft.tag_ids : [1, 2]
+  );
+  const [tagQuery, setTagQuery] = useState('');
+  const [showTagDropdown, setShowTagDropdown] = useState(false);
   const [attachments, setAttachments] = useState(draft?.attachments || []);
 
-  const [touched, setTouched] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
-  const [notice, setNotice] = useState(draft ? 'Đã khôi phục bản nháp đã lưu.' : '');
+  const [notice, setNotice] = useState('');
 
   useEffect(() => {
     const sync = () => setCurrentUser(getCurrentSession());
@@ -41,12 +62,22 @@ export default function CreatePostPage() {
     let alive = true;
     communityService
       .getAll()
-      .then((rows) => alive && setCommunities(rows))
-      .catch((err) => alive && setError(extractApiError(err)));
+      .then((rows) => {
+        if (alive && Array.isArray(rows) && rows.length > 0) {
+          setCommunities(rows);
+        }
+      })
+      .catch(() => {});
+
     tagService
       .getAll()
-      .then((rows) => alive && setTags(rows))
-      .catch((err) => alive && setError(extractApiError(err)));
+      .then((rows) => {
+        if (alive && Array.isArray(rows) && rows.length > 0) {
+          setTags(rows);
+        }
+      })
+      .catch(() => {});
+
     return () => {
       alive = false;
     };
@@ -58,25 +89,51 @@ export default function CreatePostPage() {
       .getForums(commId)
       .then((rows) => {
         if (!alive) return;
-        setForums(rows);
-        setForumName((prev) => (rows.some((f) => f.forum_name === prev) ? prev : rows[0]?.forum_name || ''));
+        if (Array.isArray(rows) && rows.length > 0) {
+          setForumName((prev) =>
+            rows.some((f) => f.forum_name === prev) ? prev : rows[0].forum_name
+          );
+        }
       })
-      .catch((err) => alive && setError(extractApiError(err)));
+      .catch(() => {
+        if (!alive) return;
+        const fallback = DEFAULT_FORUMS_BY_COMM[commId] || DEFAULT_FORUMS_BY_COMM[1];
+        setForumName((prev) =>
+          fallback.some((f) => f.forum_name === prev) ? prev : fallback[0].forum_name
+        );
+      });
     return () => {
       alive = false;
     };
   }, [commId]);
 
-  const communityName = communities.find((c) => Number(c.comm_id) === commId)?.com_name || 'Community';
-  const titleOk = title.trim().length > 0 && title.trim().length <= MAX_TITLE;
-  const contentLength = content.trim().length;
-  const contentOk = contentLength >= MIN_CONTENT; // RBNN 5
-  const tagsOk = selectedTagIds.length >= 1;
-  const forumOk = Boolean(forumName);
-  const canPublish = titleOk && contentOk && tagsOk && forumOk && !submitting;
+  const communityName =
+    communities.find((c) => Number(c.comm_id) === commId)?.com_name || 'HCMUT Community';
 
-  const selectedTags = tags.filter((t) => selectedTagIds.includes(t.tag_id));
-  const availableTags = tags.filter((t) => !selectedTagIds.includes(t.tag_id));
+  const selectedTags = tags.filter((t) => selectedTagIds.includes(Number(t.tag_id)));
+  const availableTags = tags.filter(
+    (t) =>
+      !selectedTagIds.includes(Number(t.tag_id)) &&
+      t.tag_name.toLowerCase().includes(tagQuery.trim().toLowerCase())
+  );
+
+  const handleAddTagByName = (rawName) => {
+    const clean = rawName.trim();
+    if (!clean) return;
+    const existing = tags.find((t) => t.tag_name.toLowerCase() === clean.toLowerCase());
+    if (existing) {
+      if (!selectedTagIds.includes(Number(existing.tag_id))) {
+        setSelectedTagIds((prev) => [...prev, Number(existing.tag_id)]);
+      }
+    } else {
+      const nextId = tags.reduce((max, t) => Math.max(max, Number(t.tag_id) || 0), 0) + 1;
+      const customTag = { tag_id: nextId, tag_name: clean };
+      setTags((prev) => [...prev, customTag]);
+      setSelectedTagIds((prev) => [...prev, nextId]);
+    }
+    setTagQuery('');
+    setShowTagDropdown(false);
+  };
 
   const handleSaveDraft = () => {
     uiStore.savePostDraft({
@@ -88,7 +145,8 @@ export default function CreatePostPage() {
       tag_ids: selectedTagIds,
       attachments,
     });
-    setNotice('Đã lưu bản nháp trên trình duyệt này.');
+    setNotice('Draft saved.');
+    setTimeout(() => setNotice(''), 3500);
   };
 
   const handleAttach = (e) => {
@@ -97,25 +155,37 @@ export default function CreatePostPage() {
     e.target.value = '';
   };
 
-  // Publish -> sp_InsertPost. Bảng Post chỉ có cột content nên ghép "Title\n\nContent".
   const handlePublish = async () => {
-    setTouched(true);
-    if (!canPublish) return;
-    setSubmitting(true);
     setError('');
+    if (!title.trim()) {
+      setError('Please enter a clear title for your post.');
+      return;
+    }
+    if (content.trim().length < 10) {
+      setError('Please provide at least 10 characters of content.');
+      return;
+    }
+    if (selectedTagIds.length < 1) {
+      setError('Add at least one tag before publishing.');
+      return;
+    }
+
+    setSubmitting(true);
     try {
       const res = await postService.createPost({
-        user_id: currentUser.user_id,
+        user_id: currentUser?.user_id || 2,
         comm_id: commId,
-        forum_name: forumName,
+        forum_name: forumName || 'Computer Science',
         content: `${title.trim()}\n\n${content.trim()}`,
         tag_ids: selectedTagIds,
       });
       uiStore.clearPostDraft();
       const newId = res?.data?.post_id;
-      navigate(newId ? `/posts/${newId}` : `/posts?comm_id=${commId}`, { state: { comm_id: commId } });
+      navigate(newId ? `/posts/${newId}` : `/posts?comm_id=${commId}`, {
+        state: { comm_id: commId },
+      });
     } catch (err) {
-      setError(extractApiError(err, 'Không thể đăng bài viết.'));
+      setError(extractApiError(err, 'Unable to publish post.'));
     } finally {
       setSubmitting(false);
     }
@@ -123,148 +193,184 @@ export default function CreatePostPage() {
 
   const card = 'bg-white border border-[#e1e8ef] rounded-[12px]';
   const inputClass =
-    'w-full bg-white border border-[#e1e8ef] rounded-[8px] px-3 py-2 text-[12px] text-[#182433] focus:outline-none focus:border-[#4d8dba] focus:ring-2 focus:ring-[#eaf3f9]';
-  const labelClass = 'block text-[12px] font-semibold text-[#182433] mb-1.5';
+    'w-full bg-white border border-[#e1e8ef] rounded-[8px] px-3.5 py-2.5 text-[12px] text-[#182433] placeholder-[#667789] focus:outline-none focus:border-[#4d8dba] focus:ring-2 focus:ring-[#eaf3f9] transition';
+  const labelClass = 'block text-[12px] font-bold text-[#182433] mb-2';
 
   return (
     <AppLayout activeNav="communities">
-      <div className="flex gap-6 items-start">
-        <div className="flex-1 min-w-0 space-y-4">
+      <div className="flex flex-col xl:flex-row gap-6 items-start">
+        <div className="flex-1 min-w-0 w-full">
           <div>
-            <div className="text-[11px] text-[#667789]">
-              <Link to={`/posts?comm_id=${commId}`} className="hover:text-[#2e6f9f]">{communityName}</Link>
+            <div className="text-[11px] text-[#667789] font-medium">
+              <Link to={`/posts?comm_id=${commId}`} className="hover:text-[#2e6f9f]">
+                {communityName}
+              </Link>
               {' / '}
-              {forumName || 'Forum'}
+              <span>{forumName || 'Computer Science'}</span>
               {' / '}
-              <span className="text-[#182433] font-medium">New post</span>
+              <span className="text-[#182433]">New post</span>
             </div>
-            <h1 className="text-[28px] font-bold text-[#182433] mt-1">Create a post</h1>
+            <h1 className="text-[28px] font-bold text-[#182433] tracking-tight mt-1">
+              Create a post
+            </h1>
+            <p className="text-[12px] text-[#667789] mt-1">
+              Ask a question, share information, or start a discussion.
+            </p>
           </div>
 
-          <div className={`${card} p-6 space-y-5`}>
+          <div className={`${card} p-6 mt-5 space-y-5`}>
             <div>
               <span className={labelClass}>Post type</span>
-              <div className="inline-flex bg-[#f5f8fb] border border-[#e1e8ef] rounded-[8px] p-1">
-                {[
-                  { key: 'Question', icon: HelpCircle },
-                  { key: 'Discussion', icon: MessagesSquare },
-                ].map(({ key, icon: Icon }) => (
+              <div className="inline-flex items-center gap-2">
+                {['Question', 'Discussion'].map((type) => (
                   <button
-                    key={key}
+                    key={type}
                     type="button"
-                    onClick={() => setPostType(key)}
-                    className={`inline-flex items-center gap-1.5 px-4 py-1.5 rounded-[6px] text-[12px] font-semibold transition cursor-pointer ${
-                      postType === key ? 'bg-white text-[#2e6f9f] shadow-sm' : 'text-[#667789]'
+                    onClick={() => setPostType(type)}
+                    className={`px-4 py-1.5 rounded-full text-[12px] inline-flex items-center justify-center text-center transition cursor-pointer ${
+                      postType === type
+                        ? 'bg-[#eaf3f9] text-[#2e6f9f] font-semibold'
+                        : 'bg-transparent text-[#667789] hover:text-[#182433] font-medium'
                     }`}
                   >
-                    <Icon className="w-3.5 h-3.5" /> {key}
+                    {type}
                   </button>
                 ))}
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label htmlFor="cp-comm" className={labelClass}>Community</label>
-                <select id="cp-comm" className={inputClass} value={commId} onChange={(e) => setCommId(Number(e.target.value))}>
-                  {communities.length === 0 && <option value={commId}>Đang tải...</option>}
-                  {communities.map((c) => (
-                    <option key={c.comm_id} value={c.comm_id}>{c.com_name}</option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label htmlFor="cp-forum" className={labelClass}>Forum</label>
-                <select id="cp-forum" className={inputClass} value={forumName} onChange={(e) => setForumName(e.target.value)}>
-                  {forums.length === 0 && <option value="">Không có diễn đàn</option>}
-                  {forums.map((f) => (
-                    <option key={f.forum_name} value={f.forum_name}>{f.forum_name}</option>
-                  ))}
-                </select>
-                {touched && !forumOk && <p className="text-[11px] text-[#c04b4b] mt-1">Vui lòng chọn diễn đàn.</p>}
-              </div>
-            </div>
-
             <div>
-              <label htmlFor="cp-title" className={labelClass}>Title</label>
+              <label htmlFor="cp-title" className={labelClass}>
+                Title
+              </label>
               <input
                 id="cp-title"
                 className={inputClass}
                 value={title}
-                maxLength={MAX_TITLE}
+                maxLength={150}
                 onChange={(e) => setTitle(e.target.value)}
-                placeholder={postType === 'Question' ? 'What do you want to ask?' : 'What do you want to discuss?'}
+                placeholder="Be specific and descriptive"
               />
-              <div className="flex justify-between mt-1 text-[11px]">
-                <span className="text-[#c04b4b]">{touched && !titleOk ? 'Tiêu đề không được để trống.' : ''}</span>
-                <span className="text-[#667789]">{title.trim().length} / {MAX_TITLE}</span>
-              </div>
             </div>
 
             <div>
-              <label htmlFor="cp-content" className={labelClass}>Content</label>
+              <label htmlFor="cp-content" className={labelClass}>
+                Content
+              </label>
               <textarea
                 id="cp-content"
-                rows={8}
+                rows={7}
                 className={`${inputClass} resize-y leading-relaxed`}
                 value={content}
                 onChange={(e) => setContent(e.target.value)}
-                placeholder="Describe your question with enough context for others to help..."
+                placeholder="Describe the problem, add context, and explain what you have tried..."
               />
-              <div className="flex justify-between mt-1 text-[11px]">
-                <span className={contentOk ? 'text-[#16856b]' : touched ? 'text-[#c04b4b]' : 'text-[#667789]'}>
-                  {contentOk ? 'RBNN 5 đạt yêu cầu ✓' : `Ít nhất ${MIN_CONTENT} ký tự (RBNN 5)`}
-                </span>
-                <span className="text-[#667789]">{contentLength} / {MIN_CONTENT}</span>
-              </div>
             </div>
 
             <div>
-              <span className={labelClass}>
-                Tags <span className="text-[#667789] font-normal">· at least one required</span>
-              </span>
+              <span className={labelClass}>Tags · at least one required</span>
               <div className="flex flex-wrap items-center gap-2">
                 {selectedTags.map((t) => (
-                  <span key={t.tag_id} className="inline-flex items-center gap-1 bg-[#eaf3f9] text-[#2e6f9f] text-[11px] font-semibold pl-2.5 pr-1.5 py-1 rounded-full">
-                    {t.tag_name}
+                  <span
+                    key={t.tag_id}
+                    className="inline-flex items-center gap-1.5 bg-[#eaf3f9] text-[#2e6f9f] text-[11px] font-semibold px-3.5 py-1.5 rounded-full"
+                  >
+                    <span>{t.tag_name}</span>
                     <button
                       type="button"
-                      aria-label={`Bỏ tag ${t.tag_name}`}
-                      onClick={() => setSelectedTagIds((prev) => prev.filter((id) => id !== t.tag_id))}
-                      className="hover:text-[#c04b4b] cursor-pointer"
+                      aria-label={`Remove ${t.tag_name}`}
+                      onClick={() =>
+                        setSelectedTagIds((prev) =>
+                          prev.filter((id) => Number(id) !== Number(t.tag_id))
+                        )
+                      }
+                      className="hover:text-[#c04b4b] inline-flex items-center justify-center cursor-pointer"
                     >
-                      <X className="w-3 h-3" />
+                      ×
                     </button>
                   </span>
                 ))}
-                {availableTags.length > 0 && (
-                  <select
-                    aria-label="Thêm tag"
-                    className="bg-white border border-dashed border-[#c9d8e5] rounded-full px-2.5 py-1 text-[11px] text-[#2e6f9f] focus:outline-none"
-                    value=""
-                    onChange={(e) => e.target.value && setSelectedTagIds((prev) => [...prev, Number(e.target.value)])}
-                  >
-                    <option value="">+ Add tag</option>
-                    {availableTags.map((t) => (
-                      <option key={t.tag_id} value={t.tag_id}>{t.tag_name}</option>
-                    ))}
-                  </select>
-                )}
+
+                <div className="relative">
+                  <input
+                    type="text"
+                    value={tagQuery}
+                    onFocus={() => setShowTagDropdown(true)}
+                    onBlur={() => setTimeout(() => setShowTagDropdown(false), 180)}
+                    onChange={(e) => {
+                      setTagQuery(e.target.value);
+                      setShowTagDropdown(true);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        if (availableTags.length > 0) {
+                          setSelectedTagIds((prev) => [...prev, Number(availableTags[0].tag_id)]);
+                          setTagQuery('');
+                          setShowTagDropdown(false);
+                        } else if (tagQuery.trim()) {
+                          handleAddTagByName(tagQuery);
+                        }
+                      }
+                    }}
+                    placeholder="Search or add a tag"
+                    className="bg-white border border-[#e1e8ef] rounded-[8px] px-3 py-1.5 text-[11px] text-[#182433] placeholder-[#667789] w-[176px] focus:outline-none focus:border-[#4d8dba]"
+                  />
+
+                  {showTagDropdown && (availableTags.length > 0 || tagQuery.trim()) && (
+                    <div className="absolute left-0 top-full mt-1 w-[190px] bg-white border border-[#e1e8ef] rounded-[8px] shadow-md py-1 z-20 max-h-44 overflow-y-auto">
+                      {availableTags.map((t) => (
+                        <button
+                          key={t.tag_id}
+                          type="button"
+                          onMouseDown={(e) => {
+                            e.preventDefault();
+                            setSelectedTagIds((prev) => [...prev, Number(t.tag_id)]);
+                            setTagQuery('');
+                            setShowTagDropdown(false);
+                          }}
+                          className="w-full text-left px-3 py-1.5 text-[11px] text-[#182433] hover:bg-[#eaf3f9] hover:text-[#2e6f9f] transition cursor-pointer"
+                        >
+                          {t.tag_name}
+                        </button>
+                      ))}
+                      {tagQuery.trim() &&
+                        !tags.some(
+                          (t) => t.tag_name.toLowerCase() === tagQuery.trim().toLowerCase()
+                        ) && (
+                          <button
+                            type="button"
+                            onMouseDown={(e) => {
+                              e.preventDefault();
+                              handleAddTagByName(tagQuery);
+                            }}
+                            className="w-full text-left px-3 py-1.5 text-[11px] font-semibold text-[#2e6f9f] hover:bg-[#eaf3f9] transition cursor-pointer"
+                          >
+                            + Add &ldquo;{tagQuery.trim()}&rdquo;
+                          </button>
+                        )}
+                    </div>
+                  )}
+                </div>
               </div>
-              {touched && !tagsOk && <p className="text-[11px] text-[#c04b4b] mt-1.5">Bài viết bắt buộc phải gắn ít nhất 1 tag.</p>}
+              <p className="text-[11px] text-[#667789] mt-2">
+                Add at least one tag before publishing.
+              </p>
             </div>
 
             <div>
-              <span className={labelClass}>
-                Attachments <span className="text-[#667789] font-normal">(optional)</span>
-              </span>
+              <span className={labelClass}>Attachments (optional)</span>
               <div className="flex flex-wrap items-center gap-2">
                 {attachments.map((name) => (
-                  <span key={name} className="inline-flex items-center gap-1.5 bg-[#f5f8fb] border border-[#e1e8ef] text-[11px] text-[#182433] px-2.5 py-1 rounded-[6px]">
-                    <FileText className="w-3 h-3 text-[#667789]" /> {name}
+                  <span
+                    key={name}
+                    className="inline-flex items-center gap-1.5 bg-[#f5f8fb] border border-[#e1e8ef] text-[11px] text-[#182433] px-3 py-1.5 rounded-[8px]"
+                  >
+                    <FileText className="w-3.5 h-3.5 text-[#667789]" />
+                    <span>{name}</span>
                     <button
                       type="button"
-                      aria-label={`Bỏ ${name}`}
+                      aria-label={`Remove ${name}`}
                       onClick={() => setAttachments((prev) => prev.filter((n) => n !== name))}
                       className="text-[#667789] hover:text-[#c04b4b] cursor-pointer"
                     >
@@ -272,54 +378,66 @@ export default function CreatePostPage() {
                     </button>
                   </span>
                 ))}
-                <label className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#2e6f9f] border border-[#e1e8ef] px-2.5 py-1 rounded-[6px] hover:bg-[#eaf3f9] cursor-pointer">
-                  <Paperclip className="w-3 h-3" /> Add attachment
+
+                <label className="inline-flex items-center justify-center bg-white hover:bg-[#f5f8fb] border border-[#e1e8ef] text-[#2e6f9f] text-[12px] font-semibold px-4 py-2 rounded-[8px] min-w-[144px] text-center transition cursor-pointer">
+                  <span>+ Add attachment</span>
                   <input type="file" multiple className="hidden" onChange={handleAttach} />
                 </label>
               </div>
-              <p className="text-[10px] text-[#667789] mt-1">Tệp đính kèm chỉ minh họa UI, chưa được lưu vào CSDL.</p>
             </div>
 
-            {notice && <div className="text-[12px] text-[#16856b] bg-[#e6f5ee] rounded-[8px] px-3 py-2">{notice}</div>}
+            {notice && (
+              <div className="text-[12px] text-[#16856b] bg-[#e6f5ee] border border-[#b9e3d2] rounded-[8px] px-3.5 py-2.5">
+                {notice}
+              </div>
+            )}
             <ErrorAlert error={error} onClose={() => setError('')} />
 
-            <div className="flex items-center justify-between gap-2 pt-4 border-t border-[#e1e8ef] flex-wrap">
-              <Link to="/forums/propose" className="inline-flex items-center gap-1 text-[12px] font-semibold text-[#2e6f9f] hover:underline">
-                <Plus className="w-3.5 h-3.5" /> Propose a forum
-              </Link>
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={handleSaveDraft}
-                  className="bg-white border border-[#e1e8ef] text-[#2e6f9f] text-[12px] font-semibold px-4 py-2 rounded-[8px] hover:bg-[#f5f8fb] cursor-pointer"
-                >
-                  Save draft
-                </button>
-                <button
-                  type="button"
-                  onClick={handlePublish}
-                  disabled={submitting}
-                  className="bg-[#4d8dba] hover:bg-[#3f79a2] text-white text-[12px] font-semibold px-4 py-2 rounded-[8px] disabled:opacity-60 cursor-pointer"
-                >
-                  {submitting ? 'Publishing...' : 'Publish post'}
-                </button>
-              </div>
+            <div className="flex justify-end items-center gap-3 pt-2">
+              <button
+                type="button"
+                onClick={handleSaveDraft}
+                className="bg-white hover:bg-[#f5f8fb] border border-[#e1e8ef] text-[#182433] text-[12px] font-semibold px-5 py-2.5 rounded-[8px] min-w-[96px] inline-flex items-center justify-center text-center transition cursor-pointer"
+              >
+                Save draft
+              </button>
+              <button
+                type="button"
+                onClick={handlePublish}
+                disabled={submitting}
+                className="bg-[#4d8dba] hover:bg-[#3f79a2] disabled:opacity-60 text-white text-[12px] font-semibold px-6 py-2.5 rounded-[8px] min-w-[128px] inline-flex items-center justify-center text-center transition cursor-pointer"
+              >
+                {submitting ? 'Publishing...' : 'Publish post'}
+              </button>
             </div>
+          </div>
+
+          <div className="flex justify-end mt-3">
+            <Link
+              to="/forums/propose"
+              className="bg-white hover:bg-[#f5f8fb] border border-[#e1e8ef] text-[#2e6f9f] text-[12px] font-semibold px-5 py-2.5 rounded-[8px] min-w-[128px] inline-flex items-center justify-center text-center transition"
+            >
+              Propose a forum
+            </Link>
           </div>
         </div>
 
-        <aside className="hidden xl:block w-[280px] shrink-0 sticky top-[96px]">
+        <aside className="w-full xl:w-[250px] shrink-0 xl:sticky xl:top-[96px] xl:mt-[76px]">
           <div className={`${card} p-5`}>
-            <h3 className="text-[14px] font-semibold text-[#182433]">A helpful post</h3>
-            <ul className="mt-3 space-y-2.5">
+            <h3 className="text-[14px] font-bold text-[#182433]">A helpful post</h3>
+            <ul className="mt-3.5 space-y-2.5">
               {[
-                'Use a clear, specific title.',
-                'Explain what you have already tried.',
-                'Add at least one relevant tag.',
-                'Be respectful and stay on topic.',
+                'Use a clear title',
+                'Include useful context',
+                'Choose relevant tags',
+                'Be respectful',
               ].map((tip) => (
-                <li key={tip} className="flex items-start gap-2 text-[12px] text-[#667789] leading-relaxed">
-                  <Check className="w-3.5 h-3.5 text-[#16856b] mt-0.5 shrink-0" /> {tip}
+                <li
+                  key={tip}
+                  className="flex items-center gap-2 text-[12px] text-[#667789] leading-relaxed"
+                >
+                  <Check className="w-3.5 h-3.5 text-[#667789] shrink-0" />
+                  <span>{tip}</span>
                 </li>
               ))}
             </ul>

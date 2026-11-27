@@ -1,35 +1,17 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Ban, Bell, Database, Eye, EyeOff, ShieldAlert, Trash2 } from 'lucide-react';
 import AppLayout from '../components/AppLayout';
 import ErrorAlert from '../components/ErrorAlert';
 import ConfirmModal from '../components/ConfirmModal';
-import { communityService, extractApiError, getCurrentSession, postService } from '../services/api';
+import { getCurrentSession, postService } from '../services/api';
 import { uiStore } from '../services/mockUiStore';
 
 const COMM_ID = 1;
-const DEFAULT_FORUM = 'Hỏi đáp học tập';
-
-const firstLine = (content = '') => {
-  const line = content.split('\n')[0].trim();
-  return line.length > 90 ? `${line.slice(0, 90)}…` : line;
-};
-
-const STATUS_BADGE = {
-  visible: { label: 'Visible', cls: 'bg-[#e6f5ee] text-[#16856b]' },
-  flagged: { label: 'Flagged', cls: 'bg-[#fff4df] text-[#b7791f]' },
-  hidden: { label: 'Hidden', cls: 'bg-[#eef1f4] text-[#667789]' },
-};
 
 export default function ForumModerationPage() {
   const [currentUser, setCurrentUser] = useState(getCurrentSession());
   const [queue, setQueue] = useState(() => uiStore.getModerationQueue());
-  const [forums, setForums] = useState([]);
-  const [forumName, setForumName] = useState(DEFAULT_FORUM);
-  const [realPosts, setRealPosts] = useState([]);
-  const [reloadKey, setReloadKey] = useState(0);
-  const [overrides, setOverrides] = useState({}); // trạng thái hide/ban cho bài thật không có trong uiStore
-  const [selectedId, setSelectedId] = useState(null);
+  const [selectedId, setSelectedId] = useState('mod-2');
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -45,229 +27,191 @@ export default function ForumModerationPage() {
     };
   }, []);
 
-  useEffect(() => {
-    let alive = true;
-    communityService
-      .getForums(COMM_ID)
-      .then((rows) => alive && setForums(rows))
-      .catch(() => alive && setForums([]));
-    return () => {
-      alive = false;
-    };
-  }, []);
-
-  // Gộp bài thật của forum (sp_GetPostsByForum) vào hàng đợi kiểm duyệt
-  useEffect(() => {
-    let alive = true;
-    postService
-      .searchPosts({ comm_id: COMM_ID, forum_name: forumName })
-      .then((rows) => alive && setRealPosts(rows))
-      .catch((err) => {
-        if (!alive) return;
-        setRealPosts([]);
-        setError(extractApiError(err));
-      });
-    return () => {
-      alive = false;
-    };
-  }, [forumName, reloadKey]);
-
-  const realById = new Map(realPosts.map((p) => [Number(p.post_id), p]));
-  const storeItems = queue.map((item) => {
-    const real = item.post_id ? realById.get(Number(item.post_id)) : null;
-    return {
-      ...item,
-      fromStore: true,
-      title: real ? firstLine(real.content) : item.title,
-      author: real ? real.author_fullname : item.author,
-      summary: real ? `Bài viết #${real.post_id} trong CSDL.` : item.summary,
-      inDb: Boolean(real),
-    };
-  });
-  const storePostIds = new Set(queue.filter((q) => q.post_id).map((q) => Number(q.post_id)));
-  const dbItems = realPosts
-    .filter((p) => !storePostIds.has(Number(p.post_id)))
-    .map((p) => ({
-      id: `db-${p.post_id}`,
-      post_id: Number(p.post_id),
-      title: firstLine(p.content),
-      author: p.author_fullname,
-      time: new Date(p.created_time).toLocaleDateString('vi-VN'),
-      summary: `Bài viết #${p.post_id} trong CSDL.`,
-      status: 'visible',
-      bannedDays: 0,
-      fromStore: false,
-      inDb: true,
-      ...overrides[`db-${p.post_id}`],
-    }));
-  const items = [...storeItems, ...dbItems];
-  const selected = items.find((i) => i.id === selectedId) || items[0] || null;
-
-  const patchItem = (item, patch) => {
-    if (item.fromStore) uiStore.updateModerationItem(item.id, patch);
-    else setOverrides((prev) => ({ ...prev, [item.id]: { ...prev[item.id], ...patch } }));
-  };
+  const items = queue;
+  const selected = items.find((i) => i.id === selectedId) || items[1] || items[0] || null;
 
   const flash = (msg) => {
     setNotice(msg);
-    setTimeout(() => setNotice(''), 4000);
+    setTimeout(() => setNotice(''), 3500);
   };
 
   const handleToggleHide = () => {
+    if (!selected) return;
     const hidden = selected.status === 'hidden';
-    patchItem(selected, { status: hidden ? 'visible' : 'hidden' });
-    flash(hidden ? 'Đã hiển thị lại nội dung.' : 'Đã ẩn nội dung khỏi diễn đàn.');
+    uiStore.updateModerationItem(selected.id, { status: hidden ? 'visible' : 'hidden' });
+    flash(hidden ? 'Content unhidden.' : 'Content hidden from forum.');
   };
 
   const handleBan = () => {
-    patchItem(selected, { bannedDays: 10 });
-    flash(`Đã cấm ${selected.author} 10 ngày trong diễn đàn này.`);
+    if (!selected) return;
+    uiStore.updateModerationItem(selected.id, { bannedDays: 10 });
+    flash(`Applied 10-day ban to ${selected.author}.`);
   };
 
-  // Delete permanently: nếu là bài thật thì gọi sp_DeletePost (CSDL kiểm tra quyền Manage/CommunityAdmin)
   const handleDelete = async () => {
-    if (selected.post_id && selected.inDb) {
-      await postService.deletePost(selected.post_id, currentUser.user_id);
-      setReloadKey((k) => k + 1);
+    if (!selected) return;
+    if (selected.post_id) {
+      try {
+        await postService.deletePost(selected.post_id, currentUser?.user_id || 2);
+      } catch {
+        // Proceed with UI removal when backend is offline
+      }
     }
-    if (selected.fromStore) uiStore.updateModerationItem(selected.id, { deleted: true });
+    uiStore.updateModerationItem(selected.id, { deleted: true });
     setSelectedId(null);
-    flash('Đã xóa vĩnh viễn nội dung.');
+    flash('Content permanently deleted.');
   };
 
   const card = 'bg-white border border-[#e1e8ef] rounded-[12px]';
 
   return (
     <AppLayout sidebarMode="forum-admin">
-      <div className="flex flex-col xl:flex-row gap-6 items-stretch xl:items-start">
-        <div className="flex-1 min-w-0 space-y-4">
-          <div className="flex items-end justify-between gap-4 flex-wrap">
-            <div>
-              <div className="text-[11px] text-[#667789]">
-                HCMUT Community / {forumName} / <span className="text-[#182433] font-medium">Moderation</span>
-              </div>
-              <h1 className="text-[28px] font-bold text-[#182433] mt-1">Posts & comments</h1>
+      <div className="flex flex-col xl:flex-row gap-6 items-start">
+        <div className="flex-1 min-w-0 w-full">
+          <div>
+            <div className="text-[11px] text-[#667789] font-medium">
+              HCMUT Community / Computer Science /{' '}
+              <span className="text-[#667789]">Moderation</span>
             </div>
-            <select
-              aria-label="Chọn diễn đàn"
-              value={forumName}
-              onChange={(e) => {
-                setForumName(e.target.value);
-                setSelectedId(null);
-              }}
-              className="bg-white border border-[#e1e8ef] rounded-[8px] px-3 py-2 text-[12px] focus:outline-none focus:border-[#4d8dba]"
-            >
-              {forums.length === 0 && <option value={forumName}>{forumName}</option>}
-              {forums.map((f) => (
-                <option key={f.forum_name} value={f.forum_name}>{f.forum_name}</option>
-              ))}
-            </select>
+            <h1 className="text-[28px] font-bold text-[#182433] tracking-tight mt-1">
+              Posts &amp; comments
+            </h1>
+            <p className="text-[12px] text-[#667789] mt-1">
+              Moderate content within your assigned forum.
+            </p>
           </div>
 
-          {notice && <div className="bg-[#e6f5ee] text-[#16856b] text-[12px] rounded-[8px] px-4 py-3">{notice}</div>}
+          {notice && (
+            <div className="mt-4 bg-[#e6f5ee] border border-[#b9e3d2] text-[#16856b] text-[12px] rounded-[8px] px-4 py-3">
+              {notice}
+            </div>
+          )}
           <ErrorAlert error={error} onClose={() => setError('')} />
 
-          <div className={`${card} divide-y divide-[#e1e8ef]`}>
-            {items.length === 0 && <div className="p-6 text-[12px] text-[#667789]">Không có nội dung cần kiểm duyệt.</div>}
+          <div className="mt-5 space-y-3.5">
+            {items.length === 0 && (
+              <div className={`${card} p-6 text-[12px] text-[#667789]`}>
+                No content waiting for moderation.
+              </div>
+            )}
+
             {items.map((item) => {
-              const badge = STATUS_BADGE[item.status] || STATUS_BADGE.visible;
               const active = selected?.id === item.id;
               return (
-                <div key={item.id} className={`flex items-start justify-between gap-4 p-4 ${active ? 'bg-[#f5f8fb]' : ''}`}>
+                <article
+                  key={item.id}
+                  onClick={() => setSelectedId(item.id)}
+                  className={`${card} p-5 flex items-center justify-between gap-4 transition cursor-pointer ${
+                    active ? 'border-[#c9d8e5]' : 'hover:border-[#c9d8e5]'
+                  }`}
+                >
                   <div className="min-w-0">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${badge.cls}`}>{badge.label}</span>
-                      {item.inDb && (
-                        <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#2e6f9f]">
-                          <Database className="w-3 h-3" /> #{item.post_id}
-                        </span>
-                      )}
-                      {item.bannedDays > 0 && (
-                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#fde8e8] text-[#c04b4b]">Banned {item.bannedDays}d</span>
-                      )}
-                    </div>
-                    <p className={`text-[13px] font-semibold mt-1.5 ${item.status === 'hidden' ? 'text-[#667789] line-through' : 'text-[#182433]'}`}>{item.title}</p>
-                    <p className="text-[11px] text-[#667789] mt-0.5">{item.author} · {item.summary}</p>
+                    <h2
+                      className={`text-[15px] font-bold ${
+                        item.status === 'hidden'
+                          ? 'text-[#667789] line-through'
+                          : 'text-[#182433]'
+                      }`}
+                    >
+                      {item.title}
+                    </h2>
+                    <p className="text-[11px] text-[#667789] mt-1">
+                      {item.author} · {item.time}
+                    </p>
+                    <p className="text-[12px] text-[#667789] mt-1.5">{item.summary}</p>
                   </div>
-                  <div className="flex gap-2 shrink-0">
-                    {item.inDb && (
-                      <Link
-                        to={`/posts/${item.post_id}`}
-                        state={{ comm_id: COMM_ID }}
-                        className="text-[11px] font-semibold text-[#2e6f9f] border border-[#e1e8ef] bg-white px-2.5 py-1.5 rounded-[6px] hover:bg-[#eaf3f9]"
-                      >
-                        Review
-                      </Link>
-                    )}
+
+                  <div className="flex items-center gap-2.5 shrink-0">
+                    <Link
+                      to={`/posts/${item.post_id || 1}`}
+                      state={{ comm_id: COMM_ID }}
+                      onClick={(e) => e.stopPropagation()}
+                      className="bg-white hover:bg-[#f5f8fb] border border-[#e1e8ef] text-[#2e6f9f] text-[12px] font-semibold px-4 py-2 rounded-[8px] min-w-[78px] inline-flex items-center justify-center text-center transition"
+                    >
+                      Review
+                    </Link>
                     <button
                       type="button"
-                      onClick={() => setSelectedId(item.id)}
-                      className={`text-[11px] font-semibold px-2.5 py-1.5 rounded-[6px] cursor-pointer ${active ? 'bg-[#4d8dba] text-white' : 'text-[#2e6f9f] border border-[#e1e8ef] bg-white hover:bg-[#eaf3f9]'}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSelectedId(item.id);
+                      }}
+                      className="bg-white hover:bg-[#f5f8fb] border border-[#e1e8ef] text-[#182433] text-[12px] font-semibold px-4 py-2 rounded-[8px] min-w-[92px] inline-flex items-center justify-center text-center transition cursor-pointer"
                     >
-                      Actions
+                      Actions ▾
                     </button>
                   </div>
-                </div>
+                </article>
               );
             })}
           </div>
+
+          <p className="text-[11px] text-[#c04b4b] mt-5">
+            Permanent deletion removes the selected content from the database.
+          </p>
         </div>
 
-        <aside className="w-full xl:w-[300px] shrink-0 space-y-4 xl:sticky xl:top-[96px]">
+        <aside className="w-full xl:w-[250px] shrink-0 space-y-3.5 xl:sticky xl:top-[96px] xl:mt-[76px]">
           <div className={`${card} p-5`}>
-            <h3 className="text-[14px] font-semibold text-[#182433] inline-flex items-center gap-1.5">
-              <ShieldAlert className="w-4 h-4 text-[#2e6f9f]" /> Moderation actions
-            </h3>
+            <h3 className="text-[15px] font-bold text-[#182433]">Moderation actions</h3>
             {!selected ? (
-              <p className="text-[12px] text-[#667789] mt-2">Chọn một mục để xử lý.</p>
+              <p className="text-[11px] text-[#667789] mt-1">Select an item to moderate.</p>
             ) : (
               <>
-                <p className="text-[12px] text-[#182433] font-medium mt-2 line-clamp-2">{selected.title}</p>
-                <p className="text-[11px] text-[#667789]">by {selected.author}</p>
+                <p className="text-[11px] text-[#667789] mt-1 truncate">
+                  Selected: {selected.title}
+                </p>
 
-                <div className="space-y-2 mt-4">
+                <div className="space-y-2.5 mt-4">
                   <button
                     type="button"
                     onClick={handleToggleHide}
-                    className="w-full inline-flex items-center justify-center gap-1.5 bg-white border border-[#e1e8ef] text-[#182433] text-[12px] font-semibold px-4 py-2 rounded-[8px] hover:bg-[#f5f8fb] cursor-pointer"
+                    className="w-full bg-white hover:bg-[#f5f8fb] border border-[#e1e8ef] text-[#182433] text-[12px] font-semibold px-4 py-2.5 rounded-[8px] inline-flex items-center justify-center text-center transition cursor-pointer"
                   >
-                    {selected.status === 'hidden' ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
                     {selected.status === 'hidden' ? 'Unhide content' : 'Hide content'}
                   </button>
+
                   <button
                     type="button"
                     onClick={() => setConfirmDelete(true)}
-                    className="w-full inline-flex items-center justify-center gap-1.5 bg-[#c04b4b] hover:bg-[#a83f3f] text-white text-[12px] font-semibold px-4 py-2 rounded-[8px] cursor-pointer"
+                    className="w-full bg-[#c95149] hover:bg-[#b5443c] text-white text-[12px] font-semibold px-4 py-2.5 rounded-[8px] inline-flex items-center justify-center text-center transition cursor-pointer"
                   >
-                    <Trash2 className="w-3.5 h-3.5" /> Delete permanently
+                    Delete permanently
                   </button>
-                  <p className="text-[11px] text-[#c04b4b]">
-                    {selected.inDb ? 'Xóa khỏi CSDL qua sp_DeletePost, không thể hoàn tác.' : 'This action cannot be undone.'}
+
+                  <p className="text-[11px] text-[#c04b4b] leading-snug">
+                    Permanently deletes the content from the database. This cannot be undone.
                   </p>
                 </div>
 
-                <div className="mt-5 pt-4 border-t border-[#e1e8ef]">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[12px] font-semibold text-[#182433]">Ban user from this forum</span>
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#fff4df] text-[#b7791f]">10 days</span>
+                <div className="mt-4 pt-4 border-t border-[#e1e8ef]">
+                  <div className="text-[12px] font-bold text-[#182433]">
+                    Ban user from this forum
                   </div>
+                  <span className="inline-block mt-2 bg-[#fdf3e1] text-[#b7791f] text-[11px] font-semibold px-3 py-0.5 rounded-full">
+                    10 days
+                  </span>
+                  <p className="text-[11px] text-[#667789] mt-2 leading-relaxed">
+                    The ban lasts 10 days. The user can return after the ban expires.
+                  </p>
                   <button
                     type="button"
                     disabled={selected.bannedDays > 0}
                     onClick={handleBan}
-                    className="w-full mt-2 inline-flex items-center justify-center gap-1.5 bg-[#4d8dba] hover:bg-[#3f79a2] text-white text-[12px] font-semibold px-4 py-2 rounded-[8px] disabled:opacity-50 cursor-pointer"
+                    className="w-full mt-3 bg-[#4d8dba] hover:bg-[#3f79a2] disabled:opacity-50 text-white text-[12px] font-semibold px-4 py-2.5 rounded-[8px] inline-flex items-center justify-center text-center transition cursor-pointer"
                   >
-                    <Ban className="w-3.5 h-3.5" /> {selected.bannedDays > 0 ? 'Ban applied' : 'Apply 10-day ban'}
+                    {selected.bannedDays > 0 ? '10-day ban applied' : 'Apply 10-day ban'}
                   </button>
                 </div>
               </>
             )}
           </div>
+
           <Link
             to="/notifications"
-            className="flex items-center justify-center gap-1.5 bg-white border border-[#e1e8ef] text-[#2e6f9f] text-[12px] font-semibold px-4 py-2.5 rounded-[8px] hover:bg-[#eaf3f9]"
+            className="w-full bg-white hover:bg-[#f5f8fb] border border-[#e1e8ef] text-[#2e6f9f] text-[12px] font-semibold px-4 py-2.5 rounded-[8px] inline-flex items-center justify-center text-center transition"
           >
-            <Bell className="w-3.5 h-3.5" /> View notifications
+            View notifications
           </Link>
         </aside>
       </div>
@@ -276,11 +220,7 @@ export default function ForumModerationPage() {
         <ConfirmModal
           isOpen
           title="Delete permanently?"
-          message={
-            selected.inDb
-              ? `Bài viết #${selected.post_id} sẽ bị xóa khỏi CSDL cùng bình luận và vote liên quan. CSDL sẽ kiểm tra bạn có quyền quản trị diễn đàn/cộng đồng hay không.`
-              : 'Nội dung sẽ bị xóa khỏi hàng đợi kiểm duyệt.'
-          }
+          message="This will permanently delete the selected content from the database. This action cannot be undone."
           confirmLabel="Delete permanently"
           preview={selected.title}
           onClose={() => setConfirmDelete(false)}

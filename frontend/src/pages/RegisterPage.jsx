@@ -30,7 +30,6 @@ export default function RegisterPage() {
     program: 'Chính quy',
   });
   const [showPassword, setShowPassword] = useState(false);
-  const [bypassClientGuard, setBypassClientGuard] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState(null);
 
@@ -54,37 +53,32 @@ export default function RegisterPage() {
     });
   };
 
-  // Kiểm tra RBNN 1 (email trường) & RBNN 4 (độ tuổi >= 18) trước khi gọi Transaction tạo AppUser + Student
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError(null);
 
     if (!form.username.trim() || !form.email.trim() || !form.password.trim()) {
-      showError('Vui lòng nhập đầy đủ Username, Educational email và Password.');
+      showError('Please fill in your Username, Educational email, and Password.');
       return;
     }
     if (!form.lname.trim() || !form.fname.trim() || !form.date_of_birth) {
-      showError('Vui lòng nhập đầy đủ Họ (Last name), Tên (First name) và Ngày sinh (Date of birth).');
+      showError('Please fill in your Last name, First name, and Date of birth.');
       return;
     }
 
-    if (!bypassClientGuard) {
-      if (form.password.length < 6) {
-        showError('Mật khẩu phải có tối thiểu 6 ký tự.');
-        return;
-      }
-      if (!isAgeValid) {
-        showError(
-          'Lỗi đăng ký: Sinh viên phải từ 18 tuổi trở lên tính đến ngày 09/10/2026 (RBNN 4)!'
-        );
-        return;
-      }
-      if (!isDomainValid) {
-        showError(
-          `Lỗi đăng ký: Email phải thuộc tên miền @${selectedUni.email_domain} của ${selectedUni.short_name} (RBNN 1)!`
-        );
-        return;
-      }
+    if (form.password.length < 6) {
+      showError('Password must be at least 6 characters.');
+      return;
+    }
+    if (!isAgeValid) {
+      showError('Students must be at least 18 years old to register.');
+      return;
+    }
+    if (!isDomainValid) {
+      showError(
+        `Email domain must match @${selectedUni.email_domain} for ${selectedUni.short_name}.`
+      );
+      return;
     }
 
     setSubmitting(true);
@@ -360,7 +354,7 @@ export default function RegisterPage() {
                 {!isAgeValid && (
                   <p className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-medium text-[#c04b4b]">
                     <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                    Ngày sinh sau 09/10/2008 chưa đủ 18 tuổi (RBNN 4).
+                    Students must be at least 18 years old to register.
                   </p>
                 )}
               </div>
@@ -389,19 +383,6 @@ export default function RegisterPage() {
                   We check your email domain against the university whitelist.
                 </p>
               </div>
-
-              <label className="flex items-start gap-2 text-[11px] text-[#667789] select-none cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={bypassClientGuard}
-                  onChange={(e) => setBypassClientGuard(e.target.checked)}
-                  className="mt-0.5 rounded border-[#e1e8ef] text-[#4d8dba] focus:ring-0"
-                />
-                <span>
-                  Bỏ kiểm tra sớm ở trình duyệt để test trực tiếp Trigger MySQL (chỉ bật khi đang
-                  chạy Backend port 3001)
-                </span>
-              </label>
 
               <div ref={alertAnchorRef}>
                 <ErrorAlert error={error} onClose={() => setError(null)} />
