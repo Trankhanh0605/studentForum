@@ -26,6 +26,7 @@ export default function AppLayout({
   onSearchChange,
 }) {
   const location = useLocation();
+  const currentCommId = new URLSearchParams(location.search).get('comm_id');
 
   const resolvedActive = activeNav || (() => {
     if (location.pathname === '/posts/new' || location.pathname === '/forums/propose') return 'communities';
@@ -146,7 +147,11 @@ export default function AppLayout({
                 <div className="my-4 border-t border-[#e1e8ef]" />
 
                 <Link
-                  to="/forums/propose"
+                  to={
+                    currentCommId
+                      ? `/forums/propose?comm_id=${encodeURIComponent(currentCommId)}`
+                      : '/forums/propose'
+                  }
                   className="block px-2 py-1.5 text-[12px] text-[#667789] hover:text-[#2e6f9f] transition"
                 >
                   Have an idea for a forum?

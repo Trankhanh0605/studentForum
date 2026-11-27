@@ -5,8 +5,23 @@ const { pool } = require('../config/db');
 // [Member 1 - Trần Nguyễn Khánh]
 // Metadata Endpoints for UI Dropdowns & Selects (Màn hình 3.1 & 3.2)
 // - GET /tags
+// - POST /tags
 // - GET /communities
 // - GET /communities/:comm_id/forums
+// - GET /communities/:comm_id/members
+// - POST /communities/:comm_id/join
+// - DELETE /communities/:comm_id/leave
+
+function parsePositiveInt(value) {
+  if (typeof value === 'number') {
+    return Number.isInteger(value) && value > 0 ? value : null;
+  }
+  if (typeof value === 'string' && /^\d+$/.test(value.trim())) {
+    const parsed = Number(value.trim());
+    return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
+  }
+  return null;
+}
 
 /**
  * GET /api/tags
@@ -21,6 +36,77 @@ router.get('/tags', async (req, res, next) => {
       success: true,
       data: rows
     });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * POST /api/tags
+ * Idempotently creates a new tag (or returns the existing one by case-insensitive name).
+ */
+router.post('/tags', async (req, res, next) => {
+  try {
+    const { tag_name, description } = req.body || {};
+
+    if (typeof tag_name !== 'string') {
+      return res.status(400).json({
+        success: false,
+        error: 'Tên tag phải có độ dài từ 2 đến 50 ký tự!'
+      });
+    }
+
+    const cleanName = tag_name.trim().replace(/\s+/g, ' ');
+    if (cleanName.length < 2 || cleanName.length > 50) {
+      return res.status(400).json({
+        success: false,
+        error: 'Tên tag phải có độ dài từ 2 đến 50 ký tự!'
+      });
+    }
+
+    const cleanDesc =
+      typeof description === 'string' && description.trim() ? description.trim() : null;
+
+    const [existing] = await pool.query(
+      'SELECT tag_id, tag_name, description FROM Tag WHERE LOWER(tag_name) = LOWER(?) LIMIT 1;',
+      [cleanName]
+    );
+    if (existing && existing.length > 0) {
+      return res.status(200).json({
+        success: true,
+        data: { ...existing[0], created: false }
+      });
+    }
+
+    try {
+      const [result] = await pool.query(
+        'INSERT INTO Tag (tag_name, description) VALUES (?, ?);',
+        [cleanName, cleanDesc]
+      );
+      return res.status(201).json({
+        success: true,
+        data: {
+          tag_id: result.insertId,
+          tag_name: cleanName,
+          description: cleanDesc,
+          created: true
+        }
+      });
+    } catch (insertErr) {
+      if (insertErr.code === 'ER_DUP_ENTRY') {
+        const [dupRows] = await pool.query(
+          'SELECT tag_id, tag_name, description FROM Tag WHERE tag_name = ? LIMIT 1;',
+          [cleanName]
+        );
+        if (dupRows && dupRows.length > 0) {
+          return res.status(200).json({
+            success: true,
+            data: { ...dupRows[0], created: false }
+          });
+        }
+      }
+      throw insertErr;
+    }
   } catch (err) {
     return next(err);
   }
@@ -94,6 +180,165 @@ router.get('/communities/:comm_id/forums', async (req, res, next) => {
     return res.status(200).json({
       success: true,
       data: rows
+    });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * GET /api/communities/:comm_id/members
+ * Returns members of a community from MemberOf joined with AppUser & Student.
+ */
+router.get('/communities/:comm_id/members', async (req, res, next) => {
+  try {
+    const commId = parsePositiveInt(req.params.comm_id);
+    if (!commId) {
+      return res.status(400).json({
+        success: false,
+        error: 'Invalid path param: comm_id'
+      });
+    }
+
+    const [communities] = await pool.query(
+      'SELECT id FROM Community WHERE id = ?',
+      [commId]
+    );
+    if (!communities || communities.length === 0) {
+      return res.status(404).json({
+        success: false,
+        error: 'Cộng đồng không tồn tại.'
+      });
+    }
+
+    const [rows] = await pool.query(
+      `SELECT m.user_id, u.username, u.fname, u.mname, u.lname, s.uni_id
+         FROM MemberOf m
+         JOIN AppUser u ON u.id = m.user_id
+         LEFT JOIN Student s ON s.user_id = m.user_id
+        WHERE m.comm_id = ?
+        ORDER BY m.user_id ASC;`,
+      [commId]
+    );
+
+    return res.status(200).json({
+      success: true,
+      data: rows
+    });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * POST /api/communities/:comm_id/join
+ * Adds a student to MemberOf for the given community.
+ */
+router.post('/communities/:comm_id/join', async (req, res, next) => {
+  try {
+    const commId = parsePositiveInt(req.params.comm_id);
+    if (!commId) {
+      return res.status(400).json({
+        success: false,
+        error: 'Invalid path param: comm_id'
+      });
+    }
+
+    const userId = parsePositiveInt(req.body?.user_id);
+    if (!userId) {
+      return res.status(400).json({
+        success: false,
+        error: 'Missing or invalid required field: user_id'
+      });
+    }
+
+    const [communities] = await pool.query(
+      'SELECT id FROM Community WHERE id = ?',
+      [commId]
+    );
+    if (!communities || communities.length === 0) {
+      return res.status(404).json({
+        success: false,
+        error: 'Cộng đồng không tồn tại.'
+      });
+    }
+
+    const [students] = await pool.query(
+      'SELECT user_id FROM Student WHERE user_id = ?',
+      [userId]
+    );
+    if (!students || students.length === 0) {
+      return res.status(422).json({
+        success: false,
+        error: 'Chỉ tài khoản sinh viên mới có thể tham gia cộng đồng.'
+      });
+    }
+
+    await pool.query(
+      'INSERT IGNORE INTO MemberOf (user_id, comm_id) VALUES (?, ?)',
+      [userId, commId]
+    );
+
+    return res.status(201).json({
+      success: true,
+      data: {
+        comm_id: commId,
+        user_id: userId,
+        joined: true,
+        message: 'Tham gia cộng đồng thành công!'
+      }
+    });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * DELETE /api/communities/:comm_id/leave
+ * Removes a student from MemberOf for the given community.
+ */
+router.delete('/communities/:comm_id/leave', async (req, res, next) => {
+  try {
+    const commId = parsePositiveInt(req.params.comm_id);
+    if (!commId) {
+      return res.status(400).json({
+        success: false,
+        error: 'Invalid path param: comm_id'
+      });
+    }
+
+    const userId = parsePositiveInt(req.body?.user_id ?? req.query?.user_id);
+    if (!userId) {
+      return res.status(400).json({
+        success: false,
+        error: 'Missing or invalid required field: user_id'
+      });
+    }
+
+    const [communities] = await pool.query(
+      'SELECT id FROM Community WHERE id = ?',
+      [commId]
+    );
+    if (!communities || communities.length === 0) {
+      return res.status(404).json({
+        success: false,
+        error: 'Cộng đồng không tồn tại.'
+      });
+    }
+
+    await pool.query(
+      'DELETE FROM MemberOf WHERE user_id = ? AND comm_id = ?',
+      [userId, commId]
+    );
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        comm_id: commId,
+        user_id: userId,
+        left: true,
+        message: 'Rời khỏi cộng đồng thành công!'
+      }
     });
   } catch (err) {
     return next(err);

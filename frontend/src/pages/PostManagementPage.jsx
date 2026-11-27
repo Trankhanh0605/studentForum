@@ -202,6 +202,10 @@ export default function PostManagementPage() {
   }, [commId]);
 
   useEffect(() => {
+    communityService.getMembers(commId).catch(() => {});
+  }, [commId, reloadKey]);
+
+  useEffect(() => {
     let alive = true;
     const timer = setTimeout(() => {
       setLoading(true);

@@ -24,6 +24,8 @@ export default function PostFormModal({
   const [forumName, setForumName] = useState(defaultForumName || '');
   const [content, setContent] = useState(isEdit ? post?.content || '' : '');
   const [selectedTagIds, setSelectedTagIds] = useState([]);
+  const [pendingTagNames, setPendingTagNames] = useState([]);
+  const [tagInput, setTagInput] = useState('');
   const [touched, setTouched] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -66,15 +68,35 @@ export default function PostFormModal({
 
   const trimmedLength = content.trim().length;
   const contentOk = trimmedLength >= MIN_CONTENT;
-  const tagsOk = isEdit || selectedTagIds.length >= 1;
+  const tagsOk = isEdit || selectedTagIds.length + pendingTagNames.length >= 1;
   const forumOk = isEdit || Boolean(forumName);
   const unchanged = isEdit && content.trim() === (post?.content || '').trim();
   const canSubmit = contentOk && tagsOk && forumOk && !unchanged && !submitting;
 
   const toggleTag = (tagId) => {
+    const idNum = Number(tagId);
     setSelectedTagIds((prev) =>
-      prev.includes(tagId) ? prev.filter((id) => id !== tagId) : [...prev, tagId]
+      prev.includes(idNum) ? prev.filter((id) => id !== idNum) : [...prev, idNum]
     );
+  };
+
+  const handleAddPendingTag = () => {
+    const clean = tagInput.trim().replace(/\s+/g, ' ');
+    if (!clean) return;
+    if (clean.length < 2 || clean.length > 50) {
+      setError('Tên tag phải có độ dài từ 2 đến 50 ký tự!');
+      return;
+    }
+    setError('');
+    const existing = tags.find((t) => t.tag_name.toLowerCase() === clean.toLowerCase());
+    if (existing) {
+      const existingId = Number(existing.tag_id);
+      setSelectedTagIds((prev) => (prev.includes(existingId) ? prev : [...prev, existingId]));
+      setPendingTagNames((prev) => prev.filter((n) => n.toLowerCase() !== clean.toLowerCase()));
+    } else if (!pendingTagNames.some((n) => n.toLowerCase() === clean.toLowerCase())) {
+      setPendingTagNames((prev) => [...prev, clean]);
+    }
+    setTagInput('');
   };
 
   const handleClose = () => {
@@ -100,12 +122,38 @@ export default function PostFormModal({
           new_content: content,
         });
       } else {
+        let nextTags = [...tags];
+        let resolvedIds = [...selectedTagIds];
+        let remainingPending = [...pendingTagNames];
+
+        for (const name of pendingTagNames) {
+          const createdTag = await tagService.create(name);
+          const newId = Number(createdTag.tag_id);
+          if (!nextTags.some((t) => Number(t.tag_id) === newId)) {
+            nextTags = [
+              ...nextTags,
+              {
+                tag_id: newId,
+                tag_name: createdTag.tag_name,
+                description: createdTag.description ?? null,
+              },
+            ];
+          }
+          if (!resolvedIds.includes(newId)) {
+            resolvedIds = [...resolvedIds, newId];
+          }
+          remainingPending = remainingPending.filter((n) => n !== name);
+          setTags(nextTags);
+          setSelectedTagIds(resolvedIds);
+          setPendingTagNames(remainingPending);
+        }
+
         res = await postService.createPost({
           user_id: currentUser.user_id,
           comm_id: commId,
           forum_name: forumName,
           content,
-          tag_ids: selectedTagIds,
+          tag_ids: resolvedIds,
         });
       }
       onSaved?.(res?.data);
@@ -245,7 +293,7 @@ export default function PostFormModal({
               </span>
               <div className="flex flex-wrap gap-2">
                 {tags.map((t) => {
-                  const active = selectedTagIds.includes(t.tag_id);
+                  const active = selectedTagIds.includes(Number(t.tag_id));
                   return (
                     <button
                       key={t.tag_id}
@@ -263,6 +311,49 @@ export default function PostFormModal({
                     </button>
                   );
                 })}
+                {pendingTagNames.map((name) => (
+                  <span
+                    key={`pending-${name.toLowerCase()}`}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium border border-dashed border-[#4d8dba] bg-[#eaf3f9] text-[#2e6f9f]"
+                  >
+                    <span>{name}</span>
+                    <span className="text-[9px] uppercase tracking-wide px-1 rounded-full bg-white text-[#2e6f9f]">
+                      new
+                    </span>
+                    <button
+                      type="button"
+                      aria-label={`Remove ${name}`}
+                      onClick={() =>
+                        setPendingTagNames((prev) => prev.filter((item) => item !== name))
+                      }
+                      className="hover:text-[#c04b4b] inline-flex items-center justify-center cursor-pointer"
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))}
+              </div>
+              <div className="flex items-center gap-2 mt-2.5">
+                <input
+                  type="text"
+                  value={tagInput}
+                  onChange={(e) => setTagInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleAddPendingTag();
+                    }
+                  }}
+                  placeholder="Add a new tag..."
+                  className="bg-white border border-[#e1e8ef] rounded-[8px] px-3 py-1.5 text-[11px] text-[#182433] placeholder-[#667789] w-[200px] focus:outline-none focus:border-[#4d8dba]"
+                />
+                <button
+                  type="button"
+                  onClick={handleAddPendingTag}
+                  className="bg-white hover:bg-[#f5f8fb] border border-[#e1e8ef] text-[#2e6f9f] text-[11px] font-semibold px-3 py-1.5 rounded-[8px] transition cursor-pointer"
+                >
+                  + Add
+                </button>
               </div>
               {touched && !tagsOk && (
                 <p className="text-[11px] text-[#c04b4b] mt-1.5">

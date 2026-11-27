@@ -50,8 +50,13 @@ export default function CreatePostPage() {
   );
   const [title, setTitle] = useState(draft?.title || '');
   const [content, setContent] = useState(draft?.content || '');
-  const [selectedTagIds, setSelectedTagIds] = useState(
-    Array.isArray(draft?.tag_ids) && draft.tag_ids.length > 0 ? draft.tag_ids : [1, 2]
+  const [selectedTagIds, setSelectedTagIds] = useState(() => {
+    if (Array.isArray(draft?.tag_ids) && draft.tag_ids.length > 0) return draft.tag_ids;
+    if (Array.isArray(draft?.pending_tag_names) && draft.pending_tag_names.length > 0) return [];
+    return [1, 2];
+  });
+  const [pendingTagNames, setPendingTagNames] = useState(
+    Array.isArray(draft?.pending_tag_names) ? draft.pending_tag_names : []
   );
   const [tagQuery, setTagQuery] = useState('');
   const [showTagDropdown, setShowTagDropdown] = useState(false);
@@ -124,26 +129,37 @@ export default function CreatePostPage() {
   const communityName =
     communities.find((c) => Number(c.comm_id) === commId)?.com_name || `Community #${commId}`;
 
+  const normalizedTagQuery = tagQuery.trim().replace(/\s+/g, ' ');
   const selectedTags = tags.filter((t) => selectedTagIds.includes(Number(t.tag_id)));
   const availableTags = tags.filter(
     (t) =>
       !selectedTagIds.includes(Number(t.tag_id)) &&
-      t.tag_name.toLowerCase().includes(tagQuery.trim().toLowerCase())
+      t.tag_name.toLowerCase().includes(normalizedTagQuery.toLowerCase())
   );
+  const exactTagMatchExists =
+    Boolean(normalizedTagQuery) &&
+    (tags.some((t) => t.tag_name.toLowerCase() === normalizedTagQuery.toLowerCase()) ||
+      pendingTagNames.some((name) => name.toLowerCase() === normalizedTagQuery.toLowerCase()));
 
   const handleAddTagByName = (rawName) => {
-    const clean = rawName.trim();
+    const clean = String(rawName || '').trim().replace(/\s+/g, ' ');
     if (!clean) return;
+    if (clean.length < 2 || clean.length > 50) {
+      setError('Tên tag phải có độ dài từ 2 đến 50 ký tự!');
+      return;
+    }
+    setError('');
     const existing = tags.find((t) => t.tag_name.toLowerCase() === clean.toLowerCase());
     if (existing) {
-      if (!selectedTagIds.includes(Number(existing.tag_id))) {
-        setSelectedTagIds((prev) => [...prev, Number(existing.tag_id)]);
+      const existingId = Number(existing.tag_id);
+      if (!selectedTagIds.includes(existingId)) {
+        setSelectedTagIds((prev) => [...prev, existingId]);
       }
-    } else {
-      const nextId = tags.reduce((max, t) => Math.max(max, Number(t.tag_id) || 0), 0) + 1;
-      const customTag = { tag_id: nextId, tag_name: clean };
-      setTags((prev) => [...prev, customTag]);
-      setSelectedTagIds((prev) => [...prev, nextId]);
+      setPendingTagNames((prev) =>
+        prev.filter((name) => name.toLowerCase() !== clean.toLowerCase())
+      );
+    } else if (!pendingTagNames.some((name) => name.toLowerCase() === clean.toLowerCase())) {
+      setPendingTagNames((prev) => [...prev, clean]);
     }
     setTagQuery('');
     setShowTagDropdown(false);
@@ -157,6 +173,7 @@ export default function CreatePostPage() {
       title,
       content,
       tag_ids: selectedTagIds,
+      pending_tag_names: pendingTagNames,
       attachments,
     });
     setNotice('Draft saved.');
@@ -183,19 +200,45 @@ export default function CreatePostPage() {
       setError('Please provide at least 10 characters of content.');
       return;
     }
-    if (selectedTagIds.length < 1) {
+    if (selectedTagIds.length + pendingTagNames.length < 1) {
       setError('Add at least one tag before publishing.');
       return;
     }
 
     setSubmitting(true);
     try {
+      let nextTags = [...tags];
+      let resolvedIds = [...selectedTagIds];
+      let remainingPending = [...pendingTagNames];
+
+      for (const name of pendingTagNames) {
+        const createdTag = await tagService.create(name);
+        const newId = Number(createdTag.tag_id);
+        if (!nextTags.some((t) => Number(t.tag_id) === newId)) {
+          nextTags = [
+            ...nextTags,
+            {
+              tag_id: newId,
+              tag_name: createdTag.tag_name,
+              description: createdTag.description ?? null,
+            },
+          ];
+        }
+        if (!resolvedIds.includes(newId)) {
+          resolvedIds = [...resolvedIds, newId];
+        }
+        remainingPending = remainingPending.filter((n) => n !== name);
+        setTags(nextTags);
+        setSelectedTagIds(resolvedIds);
+        setPendingTagNames(remainingPending);
+      }
+
       const res = await postService.createPost({
         user_id: currentUser?.user_id || 2,
         comm_id: commId,
         forum_name: forumName,
         content: `${title.trim()}\n\n${content.trim()}`,
-        tag_ids: selectedTagIds,
+        tag_ids: resolvedIds,
       });
       uiStore.clearPostDraft();
       const newId = res?.data?.post_id;
@@ -363,6 +406,28 @@ export default function CreatePostPage() {
                   </span>
                 ))}
 
+                {pendingTagNames.map((name) => (
+                  <span
+                    key={`pending-${name.toLowerCase()}`}
+                    className="inline-flex items-center gap-1.5 bg-[#eaf3f9] border border-dashed border-[#4d8dba] text-[#2e6f9f] text-[11px] font-semibold px-3.5 py-1.5 rounded-full"
+                  >
+                    <span>{name}</span>
+                    <span className="text-[9px] uppercase tracking-wide px-1.5 py-0.2 rounded-full bg-white text-[#2e6f9f]">
+                      new
+                    </span>
+                    <button
+                      type="button"
+                      aria-label={`Remove ${name}`}
+                      onClick={() =>
+                        setPendingTagNames((prev) => prev.filter((item) => item !== name))
+                      }
+                      className="hover:text-[#c04b4b] inline-flex items-center justify-center cursor-pointer"
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))}
+
                 <div className="relative">
                   <input
                     type="text"
@@ -389,7 +454,7 @@ export default function CreatePostPage() {
                     className="bg-white border border-[#e1e8ef] rounded-[8px] px-3 py-1.5 text-[11px] text-[#182433] placeholder-[#667789] w-[176px] focus:outline-none focus:border-[#4d8dba]"
                   />
 
-                  {showTagDropdown && (availableTags.length > 0 || tagQuery.trim()) && (
+                  {showTagDropdown && (availableTags.length > 0 || (normalizedTagQuery && !exactTagMatchExists)) && (
                     <div className="absolute left-0 top-full mt-1 w-[190px] bg-white border border-[#e1e8ef] rounded-[8px] shadow-md py-1 z-20 max-h-44 overflow-y-auto">
                       {availableTags.map((t) => (
                         <button
@@ -406,21 +471,18 @@ export default function CreatePostPage() {
                           {t.tag_name}
                         </button>
                       ))}
-                      {tagQuery.trim() &&
-                        !tags.some(
-                          (t) => t.tag_name.toLowerCase() === tagQuery.trim().toLowerCase()
-                        ) && (
-                          <button
-                            type="button"
-                            onMouseDown={(e) => {
-                              e.preventDefault();
-                              handleAddTagByName(tagQuery);
-                            }}
-                            className="w-full text-left px-3 py-1.5 text-[11px] font-semibold text-[#2e6f9f] hover:bg-[#eaf3f9] transition cursor-pointer"
-                          >
-                            + Add &ldquo;{tagQuery.trim()}&rdquo;
-                          </button>
-                        )}
+                      {normalizedTagQuery && !exactTagMatchExists && (
+                        <button
+                          type="button"
+                          onMouseDown={(e) => {
+                            e.preventDefault();
+                            handleAddTagByName(tagQuery);
+                          }}
+                          className="w-full text-left px-3 py-1.5 text-[11px] font-semibold text-[#2e6f9f] hover:bg-[#eaf3f9] transition cursor-pointer"
+                        >
+                          + Add &ldquo;{normalizedTagQuery}&rdquo;
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>
@@ -486,7 +548,7 @@ export default function CreatePostPage() {
 
           <div className="flex justify-end mt-3">
             <Link
-              to="/forums/propose"
+              to={`/forums/propose?comm_id=${commId}`}
               className="bg-white hover:bg-[#f5f8fb] border border-[#e1e8ef] text-[#2e6f9f] text-[12px] font-semibold px-5 py-2.5 rounded-[8px] min-w-[128px] inline-flex items-center justify-center text-center transition"
             >
               Propose a forum

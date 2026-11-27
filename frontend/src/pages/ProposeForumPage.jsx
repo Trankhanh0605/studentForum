@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import AppLayout from '../components/AppLayout';
 import ErrorAlert from '../components/ErrorAlert';
 import { communityService, getCurrentSession } from '../services/api';
@@ -17,12 +17,21 @@ const STATUS_STYLE = {
 
 export default function ProposeForumPage() {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const paramCommId = Number(searchParams.get('comm_id'));
   const [currentUser, setCurrentUser] = useState(getCurrentSession());
+  const initialCommId =
+    Number.isInteger(paramCommId) && paramCommId > 0
+      ? paramCommId
+      : Number(currentUser?.uni_id) || 1;
+
   const [requests, setRequests] = useState(() => uiStore.getForumRequests());
   const [communities, setCommunities] = useState([]);
   const [existingForums, setExistingForums] = useState([]);
 
-  const [commId, setCommId] = useState(1);
+  const [commId, setCommId] = useState(initialCommId);
+  const [memberIds, setMemberIds] = useState(() => uiStore.getCommunityMemberIds(initialCommId));
+  const [membersLoaded, setMembersLoaded] = useState(false);
   const [forumName, setForumName] = useState('');
   const [description, setDescription] = useState('');
   const [error, setError] = useState('');
@@ -63,8 +72,28 @@ export default function ProposeForumPage() {
     };
   }, [commId]);
 
+  useEffect(() => {
+    let alive = true;
+    communityService
+      .getMembers(commId)
+      .then((rows) => {
+        if (!alive) return;
+        setMemberIds(rows.map((r) => Number(r.user_id ?? r.id)).filter(Boolean));
+        setMembersLoaded(true);
+      })
+      .catch(() => {
+        if (!alive) return;
+        setMemberIds(uiStore.getCommunityMemberIds(commId));
+        setMembersLoaded(true);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [commId]);
+
   const community = communities.find((c) => Number(c.comm_id) === commId);
-  const communityName = community?.com_name || 'HCMUT Community';
+  const communityName = community?.com_name || `Community #${commId}`;
+  const isMember = Boolean(currentUser?.user_id) && memberIds.includes(Number(currentUser.user_id));
 
   const name = forumName.trim();
   const lower = name.toLowerCase();
@@ -77,7 +106,7 @@ export default function ProposeForumPage() {
   );
 
   const myRequests = requests.filter(
-    (r) => !currentUser?.username || r.author_username === currentUser.username || r.id === 'req-1' || r.id === 'req-4'
+    (r) => currentUser?.username && r.author_username === currentUser.username
   );
 
   const handleSubmit = (e) => {
@@ -85,6 +114,10 @@ export default function ProposeForumPage() {
     setError('');
     setNotice('');
 
+    if (!isMember) {
+      setError(`Bạn cần tham gia ${communityName} trước khi đề xuất diễn đàn mới.`);
+      return;
+    }
     if (name.length < NAME_MIN) {
       setError(`Forum name must be at least ${NAME_MIN} characters.`);
       return;
@@ -148,7 +181,13 @@ export default function ProposeForumPage() {
                 id="pf-community"
                 className={inputClass}
                 value={commId}
-                onChange={(e) => setCommId(Number(e.target.value))}
+                onChange={(e) => {
+                  const nextId = Number(e.target.value);
+                  setCommId(nextId);
+                  setMembersLoaded(false);
+                  setError('');
+                  setSearchParams({ comm_id: String(nextId) }, { replace: true });
+                }}
               >
                 {communities.length === 0 && (
                   <>
@@ -163,6 +202,15 @@ export default function ProposeForumPage() {
                   </option>
                 ))}
               </select>
+              {membersLoaded && !isMember && (
+                <p className="text-[11px] text-[#c04b4b] mt-1.5">
+                  Bạn chưa tham gia {communityName}. Hãy{' '}
+                  <Link to={`/posts?comm_id=${commId}`} className="underline font-semibold">
+                    tham gia cộng đồng này
+                  </Link>{' '}
+                  trước khi gửi đề xuất.
+                </p>
+              )}
             </div>
 
             <div>
@@ -175,7 +223,7 @@ export default function ProposeForumPage() {
                 value={forumName}
                 maxLength={NAME_MAX}
                 onChange={(e) => setForumName(e.target.value)}
-                placeholder="e.g. Game Net Clubs near HCMUT"
+                placeholder={`e.g. Study Group in ${communityName}`}
               />
             </div>
 
@@ -243,6 +291,9 @@ export default function ProposeForumPage() {
                     {r.status}
                   </span>
                   <div className="text-[12px] font-bold text-[#182433] mt-2">{r.forum_name}</div>
+                  <div className="text-[11px] text-[#2e6f9f] font-medium mt-0.5">
+                    {r.community_name || `Community #${r.comm_id}`}
+                  </div>
                   {r.status === 'Rejected' ? (
                     <p className="text-[11px] text-[#c04b4b] mt-1 leading-snug">
                       Cannot edit or resubmit. Create a new request.

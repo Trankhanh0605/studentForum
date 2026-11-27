@@ -202,7 +202,12 @@ export const communityService = {
   getMembers: async (commId) => {
     try {
       const res = await api.get(`/communities/${commId}/members`);
-      return res.data.data || [];
+      const rows = res.data.data || [];
+      uiStore.syncCommunityMembers(
+        commId,
+        rows.map((r) => Number(r.user_id ?? r.id)).filter(Boolean)
+      );
+      return rows;
     } catch (err) {
       if (err?.response?.status === 404) {
         return uiStore.getCommunityMemberIds(commId).map((uid) => ({ user_id: uid }));
@@ -243,6 +248,14 @@ export const tagService = {
   getAll: async () => {
     const res = await api.get('/tags');
     return res.data.data || [];
+  },
+  create: async (tagName, description = null) => {
+    const payload = { tag_name: tagName };
+    if (description !== null && description !== undefined && String(description).trim() !== '') {
+      payload.description = String(description).trim();
+    }
+    const res = await api.post('/tags', payload);
+    return res.data.data;
   },
 };
 

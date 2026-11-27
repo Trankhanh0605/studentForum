@@ -109,6 +109,20 @@ export const uiStore = {
     const deltas = load(KEYS.MEMBER_DELTAS, {});
     return Number(deltas[Number(commId)] || 0);
   },
+  syncCommunityMembers: (commId, memberIds) => {
+    const cid = Number(commId);
+    const map = load(KEYS.MEMBERSHIPS, DEFAULT_MEMBERSHIPS);
+    const uniqueIds = Array.from(
+      new Set((Array.isArray(memberIds) ? memberIds : []).map((id) => Number(id)).filter(Boolean))
+    );
+    map[cid] = uniqueIds;
+    const deltas = load(KEYS.MEMBER_DELTAS, {});
+    if (deltas[cid]) {
+      delete deltas[cid];
+      localStorage.setItem(KEYS.MEMBER_DELTAS, JSON.stringify(deltas));
+    }
+    save(KEYS.MEMBERSHIPS, map);
+  },
   joinCommunityLocal: (commId, userId, adjustDelta = false) => {
     const cid = Number(commId);
     const uid = Number(userId);

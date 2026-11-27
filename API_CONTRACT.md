@@ -400,6 +400,60 @@ GET /api/tags
 }
 ```
 
+### 4.2 `POST /tags`
+
+Idempotently creates a new tag (or returns the existing tag if a case-insensitive match already exists). Used when a student enters a custom tag name while creating a post.
+
+**Stored procedure called**: none — `SELECT` + `INSERT` on `Tag`.
+
+#### Request Body
+
+```json
+{
+  "tag_name": "Mạng máy tính",
+  "description": "Optional short description"
+}
+```
+
+| Field | Type | Required | Notes |
+|---|---|:---:|---|
+| `tag_name` | string | ✅ | Trimmed & whitespace-collapsed; length must be `2..50` chars (`CHECK (CHAR_LENGTH(TRIM(tag_name)) >= 2)` and `VARCHAR(50)`) |
+| `description` | string | ❌ | Optional; defaults to `NULL` |
+
+#### Success Response `201` (newly created)
+
+```json
+{
+  "success": true,
+  "data": {
+    "tag_id": 6,
+    "tag_name": "Mạng máy tính",
+    "description": null,
+    "created": true
+  }
+}
+```
+
+#### Success Response `200` (already exists — idempotent)
+
+```json
+{
+  "success": true,
+  "data": {
+    "tag_id": 1,
+    "tag_name": "Database",
+    "description": "Chủ đề cơ sở dữ liệu",
+    "created": false
+  }
+}
+```
+
+#### Error Responses
+
+| HTTP | Trigger | `error` message |
+|---|---|---|
+| 400 | Missing `tag_name`, `< 2` chars, or `> 50` chars after trim | `"Tên tag phải có độ dài từ 2 đến 50 ký tự!"` |
+
 ---
 
 ## 5. Posts

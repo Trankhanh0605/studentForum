@@ -39,7 +39,7 @@ const mockForums = [
   { comm_id: 2, forum_name: 'Street Food of HUTECH', description: 'Review quán ăn quanh HUTECH', creation_date: '2026-09-10T08:00:00' }
 ];
 
-const mockTags = [
+const initialTags = [
   { tag_id: 1, tag_name: 'Database', description: 'Chủ đề cơ sở dữ liệu' },
   { tag_id: 2, tag_name: 'Algorithm', description: 'Giải thuật và lập trình' },
   { tag_id: 3, tag_name: 'Network', description: 'Mạng máy tính' }
@@ -210,6 +210,7 @@ const initialCommentEdit = [
   { post_id: 14, comment_id: 1, no: 1, old_content: 'Ăn rồi, ngon.', edit_time: '2026-11-06T13:05:00' }
 ];
 
+let mockTags = [];
 let mockPosts = [];
 let mockMemberOf = [];
 let mockComments = [];
@@ -223,6 +224,7 @@ let customQueryOverride = null;
 let customConnOverride = null;
 
 function resetMockState() {
+  mockTags = initialTags.map((t) => ({ ...t }));
   mockPosts = initialPosts.map((p) => ({ ...p }));
   mockMemberOf = initialMemberOf.map((m) => ({ ...m }));
   mockComments = initialComments.map((c) => ({ ...c }));
@@ -284,7 +286,7 @@ function handleMockQuery(sql, params = []) {
   }
 
   // 7. MemberOf check
-  if (normalizedSql.includes('FROM MemberOf WHERE')) {
+  if (normalizedSql.startsWith('SELECT') && normalizedSql.includes('FROM MemberOf WHERE')) {
     const userFirst = normalizedSql.indexOf('user_id') < normalizedSql.indexOf('comm_id');
     const uid = Number(userFirst ? params[0] : params[1]);
     const cid = Number(userFirst ? params[1] : params[0]);
@@ -326,6 +328,26 @@ function handleMockQuery(sql, params = []) {
   if (normalizedSql.includes('FROM Tag ORDER BY tag_id ASC')) {
     return [mockTags];
   }
+  if (
+    normalizedSql.includes('FROM Tag WHERE LOWER(tag_name) = LOWER(?)') ||
+    normalizedSql.includes('FROM Tag WHERE tag_name = ?')
+  ) {
+    const targetName = String(params[0] || '').trim().toLowerCase();
+    const found = mockTags.find((t) => t.tag_name.toLowerCase() === targetName);
+    return found ? [[found]] : [[]];
+  }
+  if (normalizedSql.startsWith('INSERT INTO Tag')) {
+    const [tagName, description] = params;
+    const dup = mockTags.find((t) => t.tag_name.toLowerCase() === String(tagName).toLowerCase());
+    if (dup) {
+      const dupErr = new Error('Duplicate entry for key tag_name');
+      dupErr.code = 'ER_DUP_ENTRY';
+      throw dupErr;
+    }
+    const nextId = mockTags.reduce((max, t) => Math.max(max, t.tag_id), 0) + 1;
+    mockTags.push({ tag_id: nextId, tag_name: tagName, description: description ?? null });
+    return [{ insertId: nextId, affectedRows: 1 }];
+  }
 
   // 11. Attach / Tags for a post
   if (normalizedSql.includes('FROM Attach') && normalizedSql.includes('Tag')) {
@@ -336,6 +358,50 @@ function handleMockQuery(sql, params = []) {
       .filter(Boolean)
       .map((t) => ({ tag_id: t.tag_id, tag_name: t.tag_name }));
     return [rows];
+  }
+
+  // 11.5 Community existence check
+  if (normalizedSql.includes('SELECT id FROM Community WHERE id = ?')) {
+    const comm = mockCommunities.find((c) => c.comm_id === Number(params[0]));
+    return comm ? [[{ id: comm.comm_id }]] : [[]];
+  }
+
+  // 11.6 Community members (MemberOf)
+  if (normalizedSql.includes('FROM MemberOf m')) {
+    const rows = mockMemberOf
+      .filter((m) => m.comm_id === Number(params[0]))
+      .map((m) => {
+        const u = mockUsers.find((usr) => usr.id === m.user_id);
+        const s = mockStudents.find((stu) => stu.user_id === m.user_id);
+        return {
+          user_id: m.user_id,
+          username: u?.username ?? null,
+          fname: u?.fname ?? null,
+          mname: u?.mname ?? null,
+          lname: u?.lname ?? null,
+          uni_id: s?.uni_id ?? null
+        };
+      });
+    return [rows];
+  }
+
+  // 11.7 Join community
+  if (normalizedSql.startsWith('INSERT IGNORE INTO MemberOf')) {
+    const uid = Number(params[0]);
+    const cid = Number(params[1]);
+    if (!mockMemberOf.some((m) => m.user_id === uid && m.comm_id === cid)) {
+      mockMemberOf.push({ user_id: uid, comm_id: cid });
+    }
+    return [{ affectedRows: 1 }];
+  }
+
+  // 11.8 Leave community
+  if (normalizedSql.startsWith('DELETE FROM MemberOf')) {
+    const uid = Number(params[0]);
+    const cid = Number(params[1]);
+    const before = mockMemberOf.length;
+    mockMemberOf = mockMemberOf.filter((m) => !(m.user_id === uid && m.comm_id === cid));
+    return [{ affectedRows: before - mockMemberOf.length }];
   }
 
   // 12. Communities
@@ -936,6 +1002,83 @@ function assertEqual(actual, expected, message) {
       assertEqual(res.body.data[0].tag_name, 'Database');
     });
 
+    await runTest('3.1b. POST /api/tags creates a new tag (201) and normalizes whitespace', async () => {
+      const res = await request('/api/tags', {
+        method: 'POST',
+        body: JSON.stringify({ tag_name: '  Mạng   máy tính  ' })
+      });
+      assertEqual(res.status, 201);
+      assertEqual(res.body.success, true);
+      assertEqual(res.body.data.tag_id, 4);
+      assertEqual(res.body.data.tag_name, 'Mạng máy tính');
+      assertEqual(res.body.data.description, null);
+      assertEqual(res.body.data.created, true);
+
+      const listRes = await request('/api/tags');
+      assertEqual(listRes.body.data.length, 4);
+      assertEqual(listRes.body.data[3].tag_name, 'Mạng máy tính');
+    });
+
+    await runTest('3.1c. POST /api/tags returns existing tag idempotently (200, case-insensitive)', async () => {
+      const res = await request('/api/tags', {
+        method: 'POST',
+        body: JSON.stringify({ tag_name: 'database' })
+      });
+      assertEqual(res.status, 200);
+      assertEqual(res.body.success, true);
+      assertEqual(res.body.data.tag_id, 1);
+      assertEqual(res.body.data.tag_name, 'Database');
+      assertEqual(res.body.data.created, false);
+    });
+
+    await runTest('3.1d. POST /api/tags recovers from ER_DUP_ENTRY race condition (200)', async () => {
+      let selectCalls = 0;
+      customQueryOverride = (sql) => {
+        if (sql.includes('FROM Tag WHERE LOWER(tag_name) = LOWER(?)')) {
+          selectCalls++;
+          return [[]];
+        }
+        if (sql.startsWith('INSERT INTO Tag')) {
+          const dupErr = new Error('Duplicate entry');
+          dupErr.code = 'ER_DUP_ENTRY';
+          throw dupErr;
+        }
+      };
+
+      const res = await request('/api/tags', {
+        method: 'POST',
+        body: JSON.stringify({ tag_name: 'Database' })
+      });
+      assertEqual(selectCalls, 1);
+      assertEqual(res.status, 200);
+      assertEqual(res.body.success, true);
+      assertEqual(res.body.data.tag_id, 1);
+      assertEqual(res.body.data.created, false);
+    });
+
+    await runTest('3.1e. POST /api/tags rejects invalid tag_name length or missing field (400)', async () => {
+      const missingRes = await request('/api/tags', {
+        method: 'POST',
+        body: JSON.stringify({})
+      });
+      assertEqual(missingRes.status, 400);
+      assertEqual(missingRes.body.success, false);
+
+      const shortRes = await request('/api/tags', {
+        method: 'POST',
+        body: JSON.stringify({ tag_name: ' A ' })
+      });
+      assertEqual(shortRes.status, 400);
+      assertEqual(shortRes.body.success, false);
+
+      const longRes = await request('/api/tags', {
+        method: 'POST',
+        body: JSON.stringify({ tag_name: 'x'.repeat(51) })
+      });
+      assertEqual(longRes.status, 400);
+      assertEqual(longRes.body.success, false);
+    });
+
     await runTest('3.2. GET /api/communities returns all communities', async () => {
       const res = await request('/api/communities');
       assertEqual(res.status, 200);
@@ -967,6 +1110,54 @@ function assertEqual(actual, expected, message) {
       assertEqual(res.status, 400);
       assertEqual(res.body.success, false);
       assertEqual(res.body.error, 'Invalid path param: comm_id');
+    });
+
+    await runTest('3.6. GET /api/communities/:comm_id/members returns members from MemberOf', async () => {
+      const res = await request('/api/communities/1/members');
+      assertEqual(res.status, 200);
+      assertEqual(res.body.success, true);
+      assert(Array.isArray(res.body.data), 'data should be array');
+      assertEqual(res.body.data.length, 4);
+      const khanh = res.body.data.find((m) => m.user_id === 2);
+      assert(khanh, 'user 2 should be in community 1 members');
+      assertEqual(khanh.username, 'khanh.tran');
+    });
+
+    await runTest('3.7. POST /api/communities/:comm_id/join allows student to join community (201)', async () => {
+      const res = await request('/api/communities/2/join', {
+        method: 'POST',
+        body: JSON.stringify({ user_id: 2 })
+      });
+      assertEqual(res.status, 201);
+      assertEqual(res.body.success, true);
+      assertEqual(res.body.data.joined, true);
+
+      const membersRes = await request('/api/communities/2/members');
+      assertEqual(membersRes.status, 200);
+      assert(membersRes.body.data.some((m) => m.user_id === 2), 'user 2 should be in community 2 members');
+    });
+
+    await runTest('3.8. POST /api/communities/:comm_id/join rejects non-student account (422)', async () => {
+      const res = await request('/api/communities/2/join', {
+        method: 'POST',
+        body: JSON.stringify({ user_id: 11 })
+      });
+      assertEqual(res.status, 422);
+      assertEqual(res.body.success, false);
+    });
+
+    await runTest('3.9. DELETE /api/communities/:comm_id/leave removes student from community (200)', async () => {
+      const res = await request('/api/communities/2/leave', {
+        method: 'DELETE',
+        body: JSON.stringify({ user_id: 4 })
+      });
+      assertEqual(res.status, 200);
+      assertEqual(res.body.success, true);
+      assertEqual(res.body.data.left, true);
+
+      const membersRes = await request('/api/communities/2/members');
+      assertEqual(membersRes.status, 200);
+      assert(!membersRes.body.data.some((m) => m.user_id === 4), 'user 4 should be removed from community 2');
     });
 
     // -------------------------------------------------------------
