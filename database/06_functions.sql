@@ -1,3 +1,5 @@
+SET NAMES utf8mb4;
+
 -- MỤC 2.4: HÀM TÍNH TOÁN NGHIỆP VỤ (CURSOR + LOOP + IF + VALIDATE)
 
 DROP FUNCTION IF EXISTS fn_CheckStudentModerationEligibility;

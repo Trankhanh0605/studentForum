@@ -1,3 +1,5 @@
+SET NAMES utf8mb4;
+
 -- MỤC 2.2: TRIGGERS (RÀNG BUỘC NGHIỆP VỤ & THUỘC TÍNH DẪN XUẤT)
 
 DROP TRIGGER IF EXISTS age_over_18;
