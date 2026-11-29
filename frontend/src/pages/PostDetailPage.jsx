@@ -9,8 +9,8 @@ import {
   extractApiError,
   getCurrentSession,
   postService,
+  subscriptionService,
 } from '../services/api';
-import { uiStore } from '../services/mockUiStore';
 
 const FALLBACK_POST = {
   post_id: 1,
@@ -78,17 +78,13 @@ const getPostTags = (post) => {
   return [];
 };
 
-const readSubscriptions = (version) => ({
-  v: version,
-  subscriptions: uiStore.getSubscriptions(),
-});
-
 export default function PostDetailPage() {
   const { postId } = useParams();
   const navigate = useNavigate();
 
   const [currentUser, setCurrentUser] = useState(getCurrentSession());
-  const [version, setVersion] = useState(0);
+  const [subscriptions, setSubscriptions] = useState([]);
+  const [subscribingTarget, setSubscribingTarget] = useState('');
   const [post, setPost] = useState(null);
   const [loadedPostKey, setLoadedPostKey] = useState('');
   const [comments, setComments] = useState([]);
@@ -112,14 +108,32 @@ export default function PostDetailPage() {
 
   useEffect(() => {
     const syncSession = () => setCurrentUser(getCurrentSession());
-    const syncStore = () => setVersion((v) => v + 1);
     window.addEventListener('sf_session_changed', syncSession);
-    window.addEventListener('sf_ui_store_changed', syncStore);
     return () => {
       window.removeEventListener('sf_session_changed', syncSession);
-      window.removeEventListener('sf_ui_store_changed', syncStore);
     };
   }, []);
+
+  useEffect(() => {
+    let alive = true;
+    if (!currentUser?.user_id) {
+      Promise.resolve().then(() => alive && setSubscriptions([]));
+      return () => {
+        alive = false;
+      };
+    }
+    subscriptionService
+      .getAll(currentUser.user_id)
+      .then((rows) => {
+        if (alive) setSubscriptions(Array.isArray(rows) ? rows : []);
+      })
+      .catch(() => {
+        if (alive) setSubscriptions([]);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [currentUser?.user_id]);
 
   useEffect(() => {
     let alive = true;
@@ -178,14 +192,62 @@ export default function PostDetailPage() {
     };
   }, [postId, currentUser?.user_id, reloadKey, loadKey]);
 
-  const { subscriptions } = readSubscriptions(version);
   const userVote = Number(post?.user_vote ?? 0);
   const displayVotes = Number(post?.votes_count ?? 0);
 
-  const forumKey = post ? `forum:${post.forum_name}` : 'forum:Computer Science';
-  const postSubKey = `post:${postId}`;
-  const forumSubscribed = subscriptions.includes(forumKey);
-  const postSubscribed = subscriptions.includes(postSubKey);
+  const postSubscribed = Boolean(
+    post?.discussion_item_id &&
+      subscriptions.some(
+        (s) => Number(s.discussion_item_id) === Number(post.discussion_item_id)
+      )
+  );
+  const forumSubscribed = Boolean(
+    post?.comm_id &&
+      post?.forum_name &&
+      subscriptions.some(
+        (s) =>
+          s.item_type === 'FORUM' &&
+          Number(s.comm_id) === Number(post.comm_id) &&
+          s.forum_name === post.forum_name
+      )
+  );
+
+  const handleTogglePostSubscribe = async () => {
+    if (!post?.discussion_item_id || !currentUser?.user_id || subscribingTarget) return;
+    setSubscribingTarget('post');
+    setError('');
+    try {
+      await subscriptionService.toggle({
+        user_id: currentUser.user_id,
+        discussion_item_id: post.discussion_item_id,
+      });
+      const updated = await subscriptionService.getAll(currentUser.user_id);
+      setSubscriptions(Array.isArray(updated) ? updated : []);
+    } catch (err) {
+      setError(extractApiError(err));
+    } finally {
+      setSubscribingTarget('');
+    }
+  };
+
+  const handleToggleForumSubscribe = async () => {
+    if (!post?.comm_id || !post?.forum_name || !currentUser?.user_id || subscribingTarget) return;
+    setSubscribingTarget('forum');
+    setError('');
+    try {
+      await subscriptionService.toggle({
+        user_id: currentUser.user_id,
+        comm_id: post.comm_id,
+        forum_name: post.forum_name,
+      });
+      const updated = await subscriptionService.getAll(currentUser.user_id);
+      setSubscriptions(Array.isArray(updated) ? updated : []);
+    } catch (err) {
+      setError(extractApiError(err));
+    } finally {
+      setSubscribingTarget('');
+    }
+  };
 
   const sortTopLevel = (list) => {
     const arr = [...list];
@@ -487,8 +549,9 @@ export default function PostDetailPage() {
 
                 <button
                   type="button"
-                  onClick={() => uiStore.toggleSubscription(postSubKey)}
-                  className={`inline-flex items-center justify-center gap-1.5 px-5 py-2 rounded-[8px] text-[12px] font-semibold border text-center transition cursor-pointer ${
+                  disabled={subscribingTarget === 'post' || !post?.discussion_item_id}
+                  onClick={handleTogglePostSubscribe}
+                  className={`inline-flex items-center justify-center gap-1.5 px-5 py-2 rounded-[8px] text-[12px] font-semibold border text-center transition cursor-pointer disabled:opacity-60 ${
                     postSubscribed
                       ? 'bg-[#eaf3f9] border-[#d3e5f2] text-[#2e6f9f]'
                       : 'bg-white border-[#e1e8ef] text-[#2e6f9f] hover:bg-[#f5f8fb]'
@@ -583,8 +646,9 @@ export default function PostDetailPage() {
             <p className="text-[11px] text-[#667789] mt-3">Forum admins: 3</p>
             <button
               type="button"
-              onClick={() => uiStore.toggleSubscription(forumKey)}
-              className={`w-full mt-3.5 text-[12px] font-semibold px-4 py-2.5 rounded-[8px] inline-flex items-center justify-center text-center transition cursor-pointer ${
+              disabled={subscribingTarget === 'forum' || !post?.forum_name}
+              onClick={handleToggleForumSubscribe}
+              className={`w-full mt-3.5 text-[12px] font-semibold px-4 py-2.5 rounded-[8px] inline-flex items-center justify-center text-center transition cursor-pointer disabled:opacity-60 ${
                 forumSubscribed
                   ? 'bg-[#eaf3f9] text-[#2e6f9f] border border-[#d3e5f2]'
                   : 'bg-white border border-[#e1e8ef] text-[#2e6f9f] hover:bg-[#f5f8fb]'

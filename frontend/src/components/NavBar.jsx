@@ -1,8 +1,13 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Check, LogOut, Users, Shield, MessageSquareWarning, BarChart3, Home } from 'lucide-react';
-import { DEMO_USERS, getCurrentSession, setCurrentSession, clearSession } from '../services/api';
-import { uiStore } from '../services/mockUiStore';
+import {
+  DEMO_USERS,
+  getCurrentSession,
+  setCurrentSession,
+  clearSession,
+  notificationService,
+} from '../services/api';
 
 export default function NavBar({
   searchValue = '',
@@ -18,13 +23,10 @@ export default function NavBar({
   const [currentUser, setCurrentUser] = useState(getCurrentSession());
   const [menuOpen, setMenuOpen] = useState(false);
   const [localSearch, setLocalSearch] = useState('');
-  const [unreadCount, setUnreadCount] = useState(
-    () => uiStore.getNotifications().filter((n) => !n.read).length
-  );
+  const [unreadCount, setUnreadCount] = useState(0);
 
   useEffect(() => {
     const syncSession = () => setCurrentUser(getCurrentSession());
-    const syncStore = () => setUnreadCount(uiStore.getNotifications().filter((n) => !n.read).length);
     const handleOutside = (e) => {
       if (menuRef.current && !menuRef.current.contains(e.target)) {
         setMenuOpen(false);
@@ -32,14 +34,38 @@ export default function NavBar({
     };
 
     window.addEventListener('sf_session_changed', syncSession);
-    window.addEventListener('sf_ui_store_changed', syncStore);
     document.addEventListener('mousedown', handleOutside);
     return () => {
       window.removeEventListener('sf_session_changed', syncSession);
-      window.removeEventListener('sf_ui_store_changed', syncStore);
       document.removeEventListener('mousedown', handleOutside);
     };
   }, []);
+
+  useEffect(() => {
+    let alive = true;
+    const loadUnread = () => {
+      const uid = currentUser?.user_id;
+      if (!uid) {
+        Promise.resolve().then(() => alive && setUnreadCount(0));
+        return;
+      }
+      notificationService
+        .getAll(uid)
+        .then(({ unreadCount: count }) => {
+          if (alive) setUnreadCount(Number(count ?? 0));
+        })
+        .catch(() => {
+          if (alive) setUnreadCount(0);
+        });
+    };
+
+    loadUnread();
+    window.addEventListener('sf_notifications_changed', loadUnread);
+    return () => {
+      alive = false;
+      window.removeEventListener('sf_notifications_changed', loadUnread);
+    };
+  }, [currentUser?.user_id, location.pathname]);
 
   const displayName =
     currentUser?.displayName ||

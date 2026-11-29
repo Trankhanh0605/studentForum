@@ -33,10 +33,10 @@ const mockCommunities = [
 ];
 
 const initialForums = [
-  { comm_id: 1, forum_name: 'Hỏi đáp học tập', description: 'Diễn đàn hỏi đáp các vấn đề học tập', creation_date: '2026-08-20T10:00:00' },
-  { comm_id: 1, forum_name: 'Góc giải trí', description: 'Chia sẻ tin tức, giải trí', creation_date: '2026-08-21T08:00:00' },
-  { comm_id: 2, forum_name: 'HUTECH Chung', description: 'Góc thảo luận chung HUTECH', creation_date: '2026-08-22T08:00:00' },
-  { comm_id: 2, forum_name: 'Street Food of HUTECH', description: 'Review quán ăn quanh HUTECH', creation_date: '2026-09-10T08:00:00' }
+  { comm_id: 1, forum_name: 'Hỏi đáp học tập', description: 'Diễn đàn hỏi đáp các vấn đề học tập', creation_date: '2026-08-20T10:00:00', discussion_item_id: 1 },
+  { comm_id: 1, forum_name: 'Góc giải trí', description: 'Chia sẻ tin tức, giải trí', creation_date: '2026-08-21T08:00:00', discussion_item_id: 2 },
+  { comm_id: 2, forum_name: 'HUTECH Chung', description: 'Góc thảo luận chung HUTECH', creation_date: '2026-08-22T08:00:00', discussion_item_id: 3 },
+  { comm_id: 2, forum_name: 'Street Food of HUTECH', description: 'Review quán ăn quanh HUTECH', creation_date: '2026-09-10T08:00:00', discussion_item_id: 4 }
 ];
 
 const initialTags = [
@@ -210,6 +210,19 @@ const initialCommentEdit = [
   { post_id: 14, comment_id: 1, no: 1, old_content: 'Ăn rồi, ngon.', edit_time: '2026-11-06T13:05:00' }
 ];
 
+const initialNotifications = [
+  { id: 1, content: 'khanh.tran đã bình luận bài viết của bạn', noti_date: '2026-10-01T09:00:00', read_status: 1, discussion_item_id: 101, user_id: 1 },
+  { id: 2, content: 'nam.le đã trả lời bình luận của bạn', noti_date: '2026-10-01T10:05:00', read_status: 0, discussion_item_id: 201, user_id: 1 },
+  { id: 3, content: 'huy.pham đã upvote bài viết của bạn', noti_date: '2026-10-02T08:30:00', read_status: 0, discussion_item_id: 101, user_id: 1 },
+  { id: 4, content: 'mai.dang đã trả lời bình luận của bạn', noti_date: '2026-10-01T09:20:00', read_status: 0, discussion_item_id: 201, user_id: 2 }
+];
+
+const initialSubscriptions = [
+  { user_id: 1, discussion_item_id: 101 },
+  { user_id: 1, discussion_item_id: 1 },
+  { user_id: 2, discussion_item_id: 101 }
+];
+
 let mockTags = [];
 let mockForums = [];
 let mockManage = [];
@@ -220,8 +233,11 @@ let mockVotes = [];
 let mockAttach = [];
 let mockPostEdit = [];
 let mockCommentEdit = [];
+let mockNotifications = [];
+let mockSubscriptions = [];
 let nextUserId = 100;
 let nextDiscussionItemId = 300;
+let nextNotificationId = 10;
 let customQueryOverride = null;
 let customConnOverride = null;
 
@@ -236,7 +252,10 @@ function resetMockState() {
   mockAttach = initialAttach.map((a) => ({ ...a }));
   mockPostEdit = initialPostEdit.map((e) => ({ ...e }));
   mockCommentEdit = initialCommentEdit.map((e) => ({ ...e }));
+  mockNotifications = initialNotifications.map((n) => ({ ...n }));
+  mockSubscriptions = initialSubscriptions.map((s) => ({ ...s }));
   nextDiscussionItemId = 300;
+  nextNotificationId = 10;
 }
 
 resetMockState();
@@ -328,10 +347,12 @@ function handleMockQuery(sql, params = []) {
     }]];
   }
 
-  // 9. Simple Post lookup (id, comm_id, discussion_item_id)
+  // 9. Simple Post lookup (id, comm_id, user_id, discussion_item_id)
   if (normalizedSql.includes('FROM Post WHERE id = ?')) {
     const post = mockPosts.find((p) => p.id === Number(params[0]));
-    return post ? [[{ id: post.id, comm_id: post.comm_id, discussion_item_id: post.discussion_item_id }]] : [[]];
+    return post
+      ? [[{ id: post.id, comm_id: post.comm_id, user_id: post.user_id, discussion_item_id: post.discussion_item_id }]]
+      : [[]];
   }
 
   // 10. Tags
@@ -589,7 +610,7 @@ function handleMockQuery(sql, params = []) {
     const commentId = Number(params[1]);
     const found = mockComments.find((c) => c.post_id === postId && c.comment_id === commentId);
     return found
-      ? [[{ post_id: found.post_id, comment_id: found.comment_id, discussion_item_id: found.discussion_item_id }]]
+      ? [[{ post_id: found.post_id, comment_id: found.comment_id, user_id: found.user_id, discussion_item_id: found.discussion_item_id }]]
       : [[]];
   }
 
@@ -636,6 +657,151 @@ function handleMockQuery(sql, params = []) {
   }
   if (normalizedSql.includes('sp_DeletePost')) {
     return [[[{ deleted_post_id: params[0] }]]];
+  }
+
+  // 18. Notifications & Subscriptions
+  if (normalizedSql.includes('FROM Forum WHERE comm_id = ? AND forum_name = ?')) {
+    const cid = Number(params[0]);
+    const fname = String(params[1] || '').toLowerCase();
+    const found = mockForums.find((f) => f.comm_id === cid && f.forum_name.toLowerCase() === fname);
+    return found ? [[{ discussion_item_id: found.discussion_item_id, forum_name: found.forum_name }]] : [[]];
+  }
+
+  if (normalizedSql.includes('FROM DiscussionItem WHERE id = ?')) {
+    const did = Number(params[0]);
+    const exists =
+      mockPosts.some((p) => p.discussion_item_id === did) ||
+      mockComments.some((c) => c.discussion_item_id === did) ||
+      mockForums.some((f) => f.discussion_item_id === did);
+    return exists ? [[{ id: did }]] : [[]];
+  }
+
+  if (normalizedSql.includes('FROM SubscribeNotificationTo s')) {
+    const uid = Number(params[0]);
+    const rows = mockSubscriptions
+      .filter((s) => s.user_id === uid)
+      .map((s) => {
+        const post = mockPosts.find((p) => p.discussion_item_id === s.discussion_item_id);
+        const forum = mockForums.find((f) => f.discussion_item_id === s.discussion_item_id);
+        const itemType = post ? 'POST' : forum ? 'FORUM' : 'COMMENT';
+        return {
+          discussion_item_id: s.discussion_item_id,
+          item_type: itemType,
+          post_id: post ? post.id : null,
+          comm_id: post ? post.comm_id : forum ? forum.comm_id : null,
+          forum_name: post ? post.forum_name : forum ? forum.forum_name : null
+        };
+      });
+    return [rows];
+  }
+
+  if (normalizedSql.startsWith('SELECT') && normalizedSql.includes('FROM SubscribeNotificationTo WHERE user_id = ? AND discussion_item_id = ?')) {
+    const uid = Number(params[0]);
+    const did = Number(params[1]);
+    const found = mockSubscriptions.find((s) => s.user_id === uid && s.discussion_item_id === did);
+    return found ? [[{ 1: 1 }]] : [[]];
+  }
+
+  if (normalizedSql.startsWith('SELECT') && normalizedSql.includes('FROM SubscribeNotificationTo WHERE discussion_item_id = ?')) {
+    const did = Number(params[0]);
+    const rows = mockSubscriptions
+      .filter((s) => s.discussion_item_id === did)
+      .map((s) => ({ user_id: s.user_id }));
+    return [rows];
+  }
+
+  if (normalizedSql.startsWith('INSERT INTO SubscribeNotificationTo')) {
+    const uid = Number(params[0]);
+    const did = Number(params[1]);
+    if (!mockSubscriptions.some((s) => s.user_id === uid && s.discussion_item_id === did)) {
+      mockSubscriptions.push({ user_id: uid, discussion_item_id: did });
+    }
+    return [{ affectedRows: 1 }];
+  }
+
+  if (normalizedSql.startsWith('DELETE FROM SubscribeNotificationTo')) {
+    const uid = Number(params[0]);
+    const did = Number(params[1]);
+    const before = mockSubscriptions.length;
+    mockSubscriptions = mockSubscriptions.filter((s) => !(s.user_id === uid && s.discussion_item_id === did));
+    return [{ affectedRows: before - mockSubscriptions.length }];
+  }
+
+  if (normalizedSql.startsWith('INSERT INTO Notification')) {
+    const [content, discussionItemId, userId] = params;
+    const id = nextNotificationId++;
+    mockNotifications.push({
+      id,
+      content,
+      noti_date: new Date().toISOString(),
+      read_status: 0,
+      discussion_item_id: Number(discussionItemId),
+      user_id: Number(userId)
+    });
+    return [{ insertId: id, affectedRows: 1 }];
+  }
+
+  if (normalizedSql.includes('FROM Notification n')) {
+    const uid = Number(params[0]);
+    const rows = mockNotifications
+      .filter((n) => n.user_id === uid)
+      .slice()
+      .sort((a, b) => b.id - a.id)
+      .map((n) => {
+        const post = mockPosts.find((p) => p.discussion_item_id === n.discussion_item_id);
+        const comment = mockComments.find((c) => c.discussion_item_id === n.discussion_item_id);
+        const commentPost = comment ? mockPosts.find((p) => p.id === comment.post_id) : null;
+        const forum = mockForums.find((f) => f.discussion_item_id === n.discussion_item_id);
+        const itemType = post ? 'POST' : comment ? 'COMMENT' : forum ? 'FORUM' : null;
+        const postId = post ? post.id : comment ? comment.post_id : null;
+        const commId = post ? post.comm_id : commentPost ? commentPost.comm_id : forum ? forum.comm_id : null;
+        const forumName = post ? post.forum_name : commentPost ? commentPost.forum_name : forum ? forum.forum_name : null;
+        const comm = mockCommunities.find((c) => c.comm_id === commId);
+        return {
+          id: n.id,
+          content: n.content,
+          noti_date: n.noti_date,
+          read_status: n.read_status,
+          discussion_item_id: n.discussion_item_id,
+          user_id: n.user_id,
+          item_type: itemType,
+          post_id: postId,
+          comm_id: commId,
+          forum_name: forumName,
+          community_name: comm ? comm.com_name : null
+        };
+      });
+    return [rows];
+  }
+
+  if (normalizedSql.includes('FROM Notification WHERE id = ? AND user_id = ?')) {
+    const id = Number(params[0]);
+    const uid = Number(params[1]);
+    const found = mockNotifications.find((n) => n.id === id && n.user_id === uid);
+    return found ? [[{ id: found.id, user_id: found.user_id, read_status: found.read_status }]] : [[]];
+  }
+
+  if (normalizedSql.startsWith('UPDATE Notification SET read_status = TRUE WHERE user_id = ?')) {
+    const uid = Number(params[0]);
+    let changed = 0;
+    mockNotifications.forEach((n) => {
+      if (n.user_id === uid && !n.read_status) {
+        n.read_status = 1;
+        changed++;
+      }
+    });
+    return [{ affectedRows: changed }];
+  }
+
+  if (normalizedSql.startsWith('UPDATE Notification SET read_status = TRUE WHERE id = ? AND user_id = ?')) {
+    const id = Number(params[0]);
+    const uid = Number(params[1]);
+    const found = mockNotifications.find((n) => n.id === id && n.user_id === uid);
+    if (found) {
+      found.read_status = 1;
+      return [{ affectedRows: 1 }];
+    }
+    return [{ affectedRows: 0 }];
   }
 
   return [[]];
@@ -1783,6 +1949,137 @@ function assertEqual(actual, expected, message) {
       assertEqual(res.status, 404);
       assertEqual(res.body.success, false);
       assertEqual(res.body.error, 'Người dùng không tồn tại trong hệ thống!');
+    });
+
+    // -------------------------------------------------------------
+    // GROUP 7: NOTIFICATIONS & SUBSCRIPTIONS
+    // -------------------------------------------------------------
+    console.log('\n[Group 7: Notifications & Subscriptions Endpoints]');
+
+    await runTest('7.1. GET /api/notifications?user_id=1 returns notifications, unread_count, and target', async () => {
+      const res = await request('/api/notifications?user_id=1');
+      assertEqual(res.status, 200);
+      assertEqual(res.body.success, true);
+      assertEqual(res.body.unread_count, 2);
+      assertEqual(res.body.data.length, 3);
+      assertEqual(res.body.data[0].target, '/posts/1');
+      assertEqual(res.body.data[0].type, 'upvote');
+    });
+
+    await runTest('7.2. GET /api/notifications?user_id=1&unread_only=true filters unread items', async () => {
+      const res = await request('/api/notifications?user_id=1&unread_only=true');
+      assertEqual(res.status, 200);
+      assertEqual(res.body.data.length, 2);
+      assertEqual(res.body.unread_count, 2);
+      assert(res.body.data.every((n) => n.read_status === false), 'All returned items should be unread');
+    });
+
+    await runTest('7.3. GET /api/notifications rejects missing user_id (400)', async () => {
+      const res = await request('/api/notifications');
+      assertEqual(res.status, 400);
+      assertEqual(res.body.success, false);
+    });
+
+    await runTest('7.4. PATCH /api/notifications/:id/read marks single notification read and updates unread_count', async () => {
+      const res = await request('/api/notifications/2/read', {
+        method: 'PATCH',
+        body: JSON.stringify({ user_id: 1 })
+      });
+      assertEqual(res.status, 200);
+      assertEqual(res.body.success, true);
+      assertEqual(res.body.data.read_status, true);
+
+      const listRes = await request('/api/notifications?user_id=1');
+      assertEqual(listRes.body.unread_count, 1);
+    });
+
+    await runTest('7.5. PATCH /api/notifications/:id/read returns 404 for wrong owner', async () => {
+      const res = await request('/api/notifications/2/read', {
+        method: 'PATCH',
+        body: JSON.stringify({ user_id: 2 })
+      });
+      assertEqual(res.status, 404);
+      assertEqual(res.body.success, false);
+    });
+
+    await runTest('7.6. PATCH /api/notifications/read-all marks all notifications read for user', async () => {
+      const res = await request('/api/notifications/read-all', {
+        method: 'PATCH',
+        body: JSON.stringify({ user_id: 1 })
+      });
+      assertEqual(res.status, 200);
+      assertEqual(res.body.data.updated_count, 2);
+
+      const listRes = await request('/api/notifications?user_id=1');
+      assertEqual(listRes.body.unread_count, 0);
+    });
+
+    await runTest('7.7. GET /api/subscriptions & POST /api/subscriptions/toggle manage Post and Forum subscriptions', async () => {
+      const initialRes = await request('/api/subscriptions?user_id=1');
+      assertEqual(initialRes.status, 200);
+      assertEqual(initialRes.body.data.length, 2);
+
+      const unsubPost = await request('/api/subscriptions/toggle', {
+        method: 'POST',
+        body: JSON.stringify({ user_id: 1, discussion_item_id: 101 })
+      });
+      assertEqual(unsubPost.status, 200);
+      assertEqual(unsubPost.body.data.subscribed, false);
+
+      const subPostAgain = await request('/api/subscriptions/toggle', {
+        method: 'POST',
+        body: JSON.stringify({ user_id: 1, discussion_item_id: 101 })
+      });
+      assertEqual(subPostAgain.status, 200);
+      assertEqual(subPostAgain.body.data.subscribed, true);
+
+      const unsubForum = await request('/api/subscriptions/toggle', {
+        method: 'POST',
+        body: JSON.stringify({ user_id: 1, comm_id: 1, forum_name: 'Hỏi đáp học tập' })
+      });
+      assertEqual(unsubForum.status, 200);
+      assertEqual(unsubForum.body.data.subscribed, false);
+    });
+
+    await runTest('7.8. Auto-notification created on comment, reply, and upvote (and never self-notifies)', async () => {
+      // User 4 comments on Post 1 (owned by user 1, subscribed by user 2)
+      const commentRes = await request('/api/posts/1/comments', {
+        method: 'POST',
+        body: JSON.stringify({ user_id: 4, content: 'Thông báo bình luận mới cho bài 1' })
+      });
+      assertEqual(commentRes.status, 201);
+
+      const u1NotisAfterComment = await request('/api/notifications?user_id=1');
+      assert(
+        u1NotisAfterComment.body.data.some((n) => n.content.includes('anh.tran đã bình luận bài viết của bạn')),
+        'Post author user 1 should receive comment notification'
+      );
+      const u2NotisAfterComment = await request('/api/notifications?user_id=2');
+      assert(
+        u2NotisAfterComment.body.data.some((n) => n.content.includes('anh.tran đã bình luận bài viết bạn đang theo dõi')),
+        'Subscriber user 2 should receive follower notification'
+      );
+
+      // User 4 upvotes Post 14 (owned by user 4 -> self-upvote must NOT notify user 4)
+      const selfVoteRes = await request('/api/posts/14/vote', {
+        method: 'POST',
+        body: JSON.stringify({ user_id: 4, direction: 1 })
+      });
+      assertEqual(selfVoteRes.status, 200);
+      const u4Notis = await request('/api/notifications?user_id=4');
+      assertEqual(u4Notis.body.data.length, 0, 'Self-upvote must not create notification');
+
+      // User 2 upvotes Post 14 (owned by user 4 -> notifies user 4)
+      const voteRes = await request('/api/posts/14/vote', {
+        method: 'POST',
+        body: JSON.stringify({ user_id: 2, direction: 1 })
+      });
+      assertEqual(voteRes.status, 200);
+      const u4NotisAfterVote = await request('/api/notifications?user_id=4');
+      assert(
+        u4NotisAfterVote.body.data.some((n) => n.content.includes('khanh.tran đã upvote bài viết của bạn')),
+        'Post author user 4 should receive upvote notification'
+      );
     });
 
   } finally {

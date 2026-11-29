@@ -1,6 +1,13 @@
 const express = require('express');
 const router = express.Router();
 const { pool } = require('../config/db');
+const {
+  notifyNewPost,
+  notifyPostEdited,
+  notifyPostUpvoted,
+  notifyCommentUpvoted,
+  notifyNewComment
+} = require('../services/notificationHelper');
 
 /**
  * Parse a strictly positive safe integer from number or digit-only string.
@@ -150,6 +157,17 @@ router.post('/', async (req, res, next) => {
     );
     const created = rows?.[0]?.[0];
 
+    try {
+      await notifyNewPost({
+        actorUserId: userId,
+        commId,
+        forumName: forum_name.trim(),
+        postDiscussionItemId: created?.discussion_item_id
+      });
+    } catch (notiErr) {
+      console.error('[Notification] notifyNewPost failed:', notiErr.message);
+    }
+
     return res.status(201).json({
       success: true,
       data: {
@@ -199,6 +217,12 @@ router.put('/:post_id', async (req, res, next) => {
       [postId, userId, new_content]
     );
     const updated = rows?.[0]?.[0];
+
+    try {
+      await notifyPostEdited({ actorUserId: userId, postId });
+    } catch (notiErr) {
+      console.error('[Notification] notifyPostEdited failed:', notiErr.message);
+    }
 
     return res.json({
       success: true,
@@ -350,7 +374,7 @@ router.post('/:post_id/vote', async (req, res, next) => {
     }
 
     const [postRows] = await pool.query(
-      'SELECT id, discussion_item_id FROM Post WHERE id = ?',
+      'SELECT id, user_id, discussion_item_id FROM Post WHERE id = ?',
       [postId]
     );
     if (postRows.length === 0) {
@@ -359,6 +383,7 @@ router.post('/:post_id/vote', async (req, res, next) => {
         error: 'Bài viết không tồn tại trong hệ thống!'
       });
     }
+    const postAuthorId = Number(postRows[0].user_id);
     const discussionItemId = Number(postRows[0].discussion_item_id);
 
     const [userRows] = await pool.query(
@@ -373,6 +398,18 @@ router.post('/:post_id/vote', async (req, res, next) => {
     }
 
     const voteResult = await applyVoteToggle(userId, discussionItemId, parsedDirection);
+
+    if (voteResult.user_vote === 1) {
+      try {
+        await notifyPostUpvoted({
+          actorUserId: userId,
+          postAuthorId,
+          discussionItemId
+        });
+      } catch (notiErr) {
+        console.error('[Notification] notifyPostUpvoted failed:', notiErr.message);
+      }
+    }
 
     return res.status(200).json({
       success: true,
@@ -428,7 +465,7 @@ router.post('/:post_id/comments/:comment_id/vote', async (req, res, next) => {
     }
 
     const [commentRows] = await pool.query(
-      'SELECT post_id, comment_id, discussion_item_id FROM Comment WHERE post_id = ? AND comment_id = ?',
+      'SELECT post_id, comment_id, user_id, discussion_item_id FROM Comment WHERE post_id = ? AND comment_id = ?',
       [postId, commentId]
     );
     if (commentRows.length === 0) {
@@ -437,6 +474,7 @@ router.post('/:post_id/comments/:comment_id/vote', async (req, res, next) => {
         error: 'Bình luận không tồn tại trong bài viết này!'
       });
     }
+    const commentAuthorId = Number(commentRows[0].user_id);
     const discussionItemId = Number(commentRows[0].discussion_item_id);
 
     const [userRows] = await pool.query(
@@ -451,6 +489,18 @@ router.post('/:post_id/comments/:comment_id/vote', async (req, res, next) => {
     }
 
     const voteResult = await applyVoteToggle(userId, discussionItemId, parsedDirection);
+
+    if (voteResult.user_vote === 1) {
+      try {
+        await notifyCommentUpvoted({
+          actorUserId: userId,
+          commentAuthorId,
+          discussionItemId
+        });
+      } catch (notiErr) {
+        console.error('[Notification] notifyCommentUpvoted failed:', notiErr.message);
+      }
+    }
 
     return res.status(200).json({
       success: true,
@@ -610,7 +660,7 @@ router.post('/:post_id/comments', async (req, res, next) => {
     await conn.beginTransaction();
 
     const [postRows] = await conn.query(
-      'SELECT id, comm_id FROM Post WHERE id = ? FOR UPDATE',
+      'SELECT id, comm_id, user_id, discussion_item_id FROM Post WHERE id = ? FOR UPDATE',
       [postId]
     );
     if (postRows.length === 0) {
@@ -621,6 +671,8 @@ router.post('/:post_id/comments', async (req, res, next) => {
       });
     }
     const postCommId = Number(postRows[0].comm_id);
+    const postAuthorId = Number(postRows[0].user_id);
+    const postDiscussionItemId = Number(postRows[0].discussion_item_id);
 
     const [studentRows] = await conn.query(
       'SELECT user_id FROM Student WHERE user_id = ?',
@@ -646,9 +698,10 @@ router.post('/:post_id/comments', async (req, res, next) => {
       });
     }
 
+    let parentCommentAuthorId = null;
     if (parentId !== null) {
       const [parentRows] = await conn.query(
-        'SELECT comment_id FROM Comment WHERE post_id = ? AND comment_id = ?',
+        'SELECT comment_id, user_id FROM Comment WHERE post_id = ? AND comment_id = ?',
         [postId, parentId]
       );
       if (parentRows.length === 0) {
@@ -658,6 +711,7 @@ router.post('/:post_id/comments', async (req, res, next) => {
           error: 'Bình luận cha không tồn tại trong bài viết này!'
         });
       }
+      parentCommentAuthorId = Number(parentRows[0].user_id);
     }
 
     const [discRes] = await conn.query(
@@ -696,6 +750,18 @@ router.post('/:post_id/comments', async (req, res, next) => {
     );
 
     await conn.commit();
+
+    try {
+      await notifyNewComment({
+        actorUserId: userId,
+        postAuthorId,
+        postDiscussionItemId,
+        parentCommentAuthorId,
+        commentDiscussionItemId: discussionItemId
+      });
+    } catch (notiErr) {
+      console.error('[Notification] notifyNewComment failed:', notiErr.message);
+    }
 
     const row = createdRows[0];
     return res.status(201).json({

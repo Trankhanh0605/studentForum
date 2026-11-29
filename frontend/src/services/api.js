@@ -165,6 +165,10 @@ export const clearSession = () => {
   window.dispatchEvent(new Event('sf_session_changed'));
 };
 
+export const notifyNotificationsChanged = () => {
+  window.dispatchEvent(new Event('sf_notifications_changed'));
+};
+
 export const extractApiError = (err, fallback = 'Đã xảy ra lỗi khi xử lý yêu cầu.') => {
   if (!err?.response) {
     return 'Lỗi kết nối CSDL: Không thể kết nối tới Backend API (port 3001) hoặc MySQL Server.';
@@ -333,6 +337,43 @@ export const statsService = {
     const res = await api.get('/stats/moderation-eligibility', {
       params: { user_id: userId, comm_id: commId },
     });
+    return res.data.data;
+  },
+};
+
+export const notificationService = {
+  getAll: async (userId, unreadOnly = false) => {
+    const params = { user_id: userId };
+    if (unreadOnly) params.unread_only = true;
+    const res = await api.get('/notifications', { params });
+    return {
+      items: res.data.data || [],
+      unreadCount: Number(res.data.unread_count ?? 0),
+    };
+  },
+  markRead: async (notificationId, userId) => {
+    const res = await api.patch(`/notifications/${notificationId}/read`, { user_id: userId });
+    notifyNotificationsChanged();
+    return res.data.data;
+  },
+  markAllRead: async (userId) => {
+    const res = await api.patch('/notifications/read-all', { user_id: userId });
+    notifyNotificationsChanged();
+    return res.data.data;
+  },
+};
+
+export const subscriptionService = {
+  getAll: async (userId) => {
+    const res = await api.get('/subscriptions', { params: { user_id: userId } });
+    return res.data.data || [];
+  },
+  toggle: async ({ user_id, discussion_item_id, comm_id, forum_name }) => {
+    const payload = { user_id };
+    if (discussion_item_id) payload.discussion_item_id = discussion_item_id;
+    if (comm_id) payload.comm_id = comm_id;
+    if (forum_name) payload.forum_name = forum_name;
+    const res = await api.post('/subscriptions/toggle', payload);
     return res.data.data;
   },
 };
