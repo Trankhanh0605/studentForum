@@ -489,6 +489,20 @@ function handleMockQuery(sql, params = []) {
     return [{ affectedRows: before - mockVotes.length }];
   }
 
+  if (
+    normalizedSql.startsWith('SELECT') &&
+    normalizedSql.includes('FROM Votes WHERE') &&
+    normalizedSql.includes('user_id = ?') &&
+    normalizedSql.includes('discussion_item_id IN (')
+  ) {
+    const uid = Number(params[0]);
+    const itemIds = params.slice(1).map(Number);
+    const rows = mockVotes
+      .filter((v) => v.user_id === uid && itemIds.includes(v.discussion_item_id))
+      .map((v) => ({ discussion_item_id: v.discussion_item_id, upvote: v.upvote }));
+    return [rows];
+  }
+
   if (normalizedSql.startsWith('SELECT') && normalizedSql.includes('FROM Votes WHERE') && normalizedSql.includes('user_id = ?')) {
     const userFirst = normalizedSql.indexOf('user_id') < normalizedSql.indexOf('discussion_item_id');
     const uid = Number(userFirst ? params[0] : params[1]);
@@ -574,7 +588,9 @@ function handleMockQuery(sql, params = []) {
     const postId = Number(params[0]);
     const commentId = Number(params[1]);
     const found = mockComments.find((c) => c.post_id === postId && c.comment_id === commentId);
-    return found ? [[{ comment_id: found.comment_id }]] : [[]];
+    return found
+      ? [[{ post_id: found.post_id, comment_id: found.comment_id, discussion_item_id: found.discussion_item_id }]]
+      : [[]];
   }
 
   if (normalizedSql.includes('COALESCE(MAX(comment_id), 0) + 1')) {
@@ -1674,6 +1690,99 @@ function assertEqual(actual, expected, message) {
       assertEqual(res.status, 404);
       assertEqual(res.body.success, false);
       assertEqual(res.body.error, 'Bài viết không tồn tại trong hệ thống!');
+    });
+
+    await runTest('6.12. GET /api/posts/14/comments?user_id=6 returns user_vote and votes_count (200)', async () => {
+      const res = await request('/api/posts/14/comments?user_id=6');
+      assertEqual(res.status, 200);
+      assertEqual(res.body.success, true);
+      assertEqual(res.body.data.length, 2);
+      assertEqual(res.body.data[0].votes_count, 1);
+      assertEqual(res.body.data[0].user_vote, 1);
+      assertEqual(res.body.data[1].votes_count, 0);
+      assertEqual(res.body.data[1].user_vote, 0);
+    });
+
+    await runTest('6.13. POST /api/posts/14/comments/1/vote adds new upvote (direction = 1 -> 200)', async () => {
+      const res = await request('/api/posts/14/comments/1/vote', {
+        method: 'POST',
+        body: JSON.stringify({ user_id: 5, direction: 1 })
+      });
+      assertEqual(res.status, 200);
+      assertEqual(res.body.success, true);
+      assertEqual(res.body.data.post_id, 14);
+      assertEqual(res.body.data.comment_id, 1);
+      assertEqual(res.body.data.user_id, 5);
+      assertEqual(res.body.data.user_vote, 1);
+      assertEqual(res.body.data.upvotes, 2);
+      assertEqual(res.body.data.downvotes, 0);
+      assertEqual(res.body.data.votes_count, 2);
+    });
+
+    await runTest('6.14. POST /api/posts/14/comments/1/vote toggles off existing upvote (200)', async () => {
+      const res = await request('/api/posts/14/comments/1/vote', {
+        method: 'POST',
+        body: JSON.stringify({ user_id: 6, direction: 1 })
+      });
+      assertEqual(res.status, 200);
+      assertEqual(res.body.success, true);
+      assertEqual(res.body.data.user_vote, 0);
+      assertEqual(res.body.data.upvotes, 0);
+      assertEqual(res.body.data.downvotes, 0);
+      assertEqual(res.body.data.votes_count, 0);
+    });
+
+    await runTest('6.15. POST /api/posts/14/comments/1/vote switches upvote to downvote (direction = -1 -> 200)', async () => {
+      const res = await request('/api/posts/14/comments/1/vote', {
+        method: 'POST',
+        body: JSON.stringify({ user_id: 6, direction: -1 })
+      });
+      assertEqual(res.status, 200);
+      assertEqual(res.body.success, true);
+      assertEqual(res.body.data.user_vote, -1);
+      assertEqual(res.body.data.upvotes, 0);
+      assertEqual(res.body.data.downvotes, 1);
+      assertEqual(res.body.data.votes_count, -1);
+    });
+
+    await runTest('6.16. POST /api/posts/14/comments/1/vote rejects invalid direction (400)', async () => {
+      const res = await request('/api/posts/14/comments/1/vote', {
+        method: 'POST',
+        body: JSON.stringify({ user_id: 2, direction: 2 })
+      });
+      assertEqual(res.status, 400);
+      assertEqual(res.body.success, false);
+      assertEqual(res.body.error, 'Invalid field: direction must be 1, -1, or 0');
+    });
+
+    await runTest('6.17. POST /api/posts/14/comments/abc/vote rejects invalid comment_id (400)', async () => {
+      const res = await request('/api/posts/14/comments/abc/vote', {
+        method: 'POST',
+        body: JSON.stringify({ user_id: 2, direction: 1 })
+      });
+      assertEqual(res.status, 400);
+      assertEqual(res.body.success, false);
+      assertEqual(res.body.error, 'Invalid path param: comment_id');
+    });
+
+    await runTest('6.18. POST /api/posts/14/comments/999/vote returns 404 when comment does not exist', async () => {
+      const res = await request('/api/posts/14/comments/999/vote', {
+        method: 'POST',
+        body: JSON.stringify({ user_id: 2, direction: 1 })
+      });
+      assertEqual(res.status, 404);
+      assertEqual(res.body.success, false);
+      assertEqual(res.body.error, 'Bình luận không tồn tại trong bài viết này!');
+    });
+
+    await runTest('6.19. POST /api/posts/14/comments/1/vote returns 404 when user does not exist', async () => {
+      const res = await request('/api/posts/14/comments/1/vote', {
+        method: 'POST',
+        body: JSON.stringify({ user_id: 9999, direction: 1 })
+      });
+      assertEqual(res.status, 404);
+      assertEqual(res.body.success, false);
+      assertEqual(res.body.error, 'Người dùng không tồn tại trong hệ thống!');
     });
 
   } finally {

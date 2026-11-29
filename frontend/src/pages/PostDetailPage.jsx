@@ -96,6 +96,7 @@ export default function PostDetailPage() {
   const [commentSort, setCommentSort] = useState('upvotes');
   const [commentSubmitting, setCommentSubmitting] = useState(false);
   const [voting, setVoting] = useState(false);
+  const [votingCommentId, setVotingCommentId] = useState(null);
   const [error, setError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
   const [notice, setNotice] = useState('');
@@ -156,7 +157,7 @@ export default function PostDetailPage() {
       });
 
     postService
-      .getComments(postId)
+      .getComments(postId, currentUser?.user_id)
       .then((rows) => {
         if (!alive) return;
         setComments(Array.isArray(rows) ? rows : []);
@@ -194,7 +195,13 @@ export default function PostDetailPage() {
     if (commentSort === 'oldest') {
       return arr.sort((a, b) => new Date(a.created_date || 0) - new Date(b.created_date || 0));
     }
-    return arr.sort((a, b) => Number(b.upvotes ?? 0) - Number(a.upvotes ?? 0));
+    return arr.sort((a, b) => {
+      const scoreDiff =
+        Number(b.votes_count ?? Number(b.upvotes ?? 0) - Number(b.downvotes ?? 0)) -
+        Number(a.votes_count ?? Number(a.upvotes ?? 0) - Number(a.downvotes ?? 0));
+      if (scoreDiff !== 0) return scoreDiff;
+      return Number(b.upvotes ?? 0) - Number(a.upvotes ?? 0);
+    });
   };
 
   const topLevel = sortTopLevel(comments.filter((c) => c.parent_id == null));
@@ -227,6 +234,35 @@ export default function PostDetailPage() {
       setError(extractApiError(err));
     } finally {
       setVoting(false);
+    }
+  };
+
+  const handleCommentVote = async (commentId, direction) => {
+    if (votingCommentId === commentId) return;
+    setVotingCommentId(commentId);
+    setError('');
+    try {
+      const result = await postService.voteComment(postId, commentId, {
+        user_id: currentUser?.user_id,
+        direction,
+      });
+      setComments((prev) =>
+        prev.map((item) =>
+          Number(item.comment_id) === Number(commentId)
+            ? {
+                ...item,
+                upvotes: result?.upvotes ?? item.upvotes,
+                downvotes: result?.downvotes ?? item.downvotes,
+                votes_count: result?.votes_count ?? item.votes_count,
+                user_vote: result?.user_vote ?? 0,
+              }
+            : item
+        )
+      );
+    } catch (err) {
+      setError(extractApiError(err));
+    } finally {
+      setVotingCommentId(null);
     }
   };
 
@@ -274,9 +310,33 @@ export default function PostDetailPage() {
           <p className="text-[12px] text-[#182433] leading-relaxed mt-1.5 whitespace-pre-line">
             {c.content}
           </p>
-          <div className="flex items-center gap-3 mt-3 text-[11px] text-[#667789] font-medium">
-            <span>▲ {c.upvotes ?? 0}</span>
-            <span>▼ {c.downvotes ?? 0}</span>
+          <div className="flex items-center gap-2.5 mt-3 text-[11px] text-[#667789] font-medium">
+            <button
+              type="button"
+              disabled={votingCommentId === c.comment_id}
+              onClick={() => handleCommentVote(c.comment_id, 1)}
+              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-[6px] transition cursor-pointer disabled:opacity-60 ${
+                Number(c.user_vote) === 1
+                  ? 'bg-[#eaf3f9] text-[#2e6f9f] font-semibold'
+                  : 'hover:bg-[#f5f8fb] hover:text-[#2e6f9f]'
+              }`}
+              title="Upvote comment"
+            >
+              <span>▲ {c.upvotes ?? 0}</span>
+            </button>
+            <button
+              type="button"
+              disabled={votingCommentId === c.comment_id}
+              onClick={() => handleCommentVote(c.comment_id, -1)}
+              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-[6px] transition cursor-pointer disabled:opacity-60 ${
+                Number(c.user_vote) === -1
+                  ? 'bg-[#fde8e8] text-[#c04b4b] font-semibold'
+                  : 'hover:bg-[#f5f8fb] hover:text-[#c04b4b]'
+              }`}
+              title="Downvote comment"
+            >
+              <span>▼ {c.downvotes ?? 0}</span>
+            </button>
             <button
               type="button"
               onClick={() => setReplyTo(c)}

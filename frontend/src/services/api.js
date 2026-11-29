@@ -285,12 +285,20 @@ export const postService = {
     const res = await api.post(`/posts/${postId}/vote`, { user_id, direction });
     return res.data.data;
   },
-  getComments: async (postId) => {
-    const res = await api.get(`/posts/${postId}/comments`);
+  getComments: async (postId, userId = null) => {
+    const params = userId ? { user_id: userId } : {};
+    const res = await api.get(`/posts/${postId}/comments`, { params });
     return res.data.data || [];
   },
   createComment: async (postId, { user_id, content, parent_id = null }) => {
     const res = await api.post(`/posts/${postId}/comments`, { user_id, content, parent_id });
+    return res.data.data;
+  },
+  voteComment: async (postId, commentId, { user_id, direction }) => {
+    const res = await api.post(`/posts/${postId}/comments/${commentId}/vote`, {
+      user_id,
+      direction,
+    });
     return res.data.data;
   },
   createPost: async ({ user_id, comm_id, forum_name, content, tag_ids }) => {

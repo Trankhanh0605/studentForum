@@ -32,6 +32,7 @@
    - [POST /posts/:post_id/vote](#56-post-postspost_idvote)
    - [GET /posts/:post_id/comments](#57-get-postspost_idcomments)
    - [POST /posts/:post_id/comments](#58-post-postspost_idcomments)
+   - [POST /posts/:post_id/comments/:comment_id/vote](#59-post-postspost_idcommentscomment_idvote)
 6. [Analytics & Stats (Screen 3.3)](#6-analytics--stats)
    - [GET /stats/top-authors](#61-get-statstop-authors)
    - [GET /stats/reputation/:user_id](#62-get-statsreputationuser_id)
@@ -837,8 +838,14 @@ Lists all comments for a post ordered chronologically (`created_date ASC, commen
 #### Example Request
 
 ```
-GET /api/posts/14/comments
+GET /api/posts/14/comments?user_id=2
 ```
+
+#### Query Parameters
+
+| Param | Type | Required | Description |
+|---|---|:---:|---|
+| `user_id` | integer | ❌ | Optional viewer user ID to resolve each comment's `user_vote` (`1`, `-1`, or `0`) |
 
 #### Success Response `200`
 
@@ -858,6 +865,8 @@ GET /api/posts/14/comments
       "author_fullname":    "Phạm Gia Huy",
       "upvotes":            1,
       "downvotes":          0,
+      "votes_count":        1,
+      "user_vote":          1,
       "edit_count":         0
     },
     {
@@ -872,6 +881,8 @@ GET /api/posts/14/comments
       "author_fullname":    "Võ Khánh Linh",
       "upvotes":            0,
       "downvotes":          0,
+      "votes_count":        0,
+      "user_vote":          0,
       "edit_count":         0
     }
   ]
@@ -952,6 +963,56 @@ Creates a new root comment or reply on a post inside a database transaction (`Di
 | 404 | `parent_id` not found in post | `"Bình luận cha không tồn tại trong bài viết này!"` |
 | 422 | User does not exist or not a student | `"Từ chối quyền: Người dùng không tồn tại hoặc không phải là sinh viên!"` |
 | 422 | User not member of community (RBNN 7) | `"Từ chối quyền: Bạn chưa tham gia cộng đồng này nên không thể bình luận (RBNN 7)!"` |
+
+---
+
+### 5.9 `POST /posts/:post_id/comments/:comment_id/vote`
+
+Toggles, switches, or removes a user's upvote/downvote on a comment in the `Votes` table (same toggle behavior as `POST /posts/:post_id/vote`).
+
+#### Path Parameters
+
+| Param | Type | Description |
+|---|---|---|
+| `post_id` | integer | Positive integer post ID |
+| `comment_id` | integer | Positive integer comment ID within the post |
+
+#### Request Body
+
+```json
+{
+  "user_id":   2,
+  "direction": 1
+}
+```
+
+#### Success Response `200`
+
+```json
+{
+  "success": true,
+  "data": {
+    "post_id":     14,
+    "comment_id":  1,
+    "user_id":     2,
+    "user_vote":   1,
+    "upvotes":     1,
+    "downvotes":   0,
+    "votes_count": 1
+  }
+}
+```
+
+#### Error Responses
+
+| HTTP | Trigger | `error` message |
+|---|---|---|
+| 400 | Non-positive / non-integer `post_id` | `"Invalid path param: post_id"` |
+| 400 | Non-positive / non-integer `comment_id` | `"Invalid path param: comment_id"` |
+| 400 | Missing or invalid `user_id` | `"Missing or invalid required field: user_id"` |
+| 400 | `direction` not `1`, `-1`, or `0` | `"Invalid field: direction must be 1, -1, or 0"` |
+| 404 | Comment does not exist in post | `"Bình luận không tồn tại trong bài viết này!"` |
+| 404 | User does not exist | `"Người dùng không tồn tại trong hệ thống!"` |
 
 ---
 

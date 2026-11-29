@@ -261,6 +261,63 @@ router.delete('/:post_id', async (req, res, next) => {
 });
 
 /**
+ * Toggle, switch, or remove a vote on a DiscussionItem in the Votes table.
+ * @param {number} userId
+ * @param {number} discussionItemId
+ * @param {1 | -1 | 0} parsedDirection
+ * @returns {Promise<{ user_vote: number, upvotes: number, downvotes: number, votes_count: number }>}
+ */
+async function applyVoteToggle(userId, discussionItemId, parsedDirection) {
+  const [existingVotes] = await pool.query(
+    'SELECT upvote FROM Votes WHERE user_id = ? AND discussion_item_id = ?',
+    [userId, discussionItemId]
+  );
+  const existing = existingVotes[0];
+
+  let newUserVote = 0;
+  if (
+    parsedDirection === 0 ||
+    (existing && (Number(existing.upvote) === 1 ? 1 : -1) === parsedDirection)
+  ) {
+    await pool.query(
+      'DELETE FROM Votes WHERE user_id = ? AND discussion_item_id = ?',
+      [userId, discussionItemId]
+    );
+    newUserVote = 0;
+  } else if (existing) {
+    await pool.query(
+      'UPDATE Votes SET upvote = ?, last_vote_date = CURRENT_TIMESTAMP WHERE user_id = ? AND discussion_item_id = ?',
+      [parsedDirection === 1 ? 1 : 0, userId, discussionItemId]
+    );
+    newUserVote = parsedDirection;
+  } else {
+    await pool.query(
+      'INSERT INTO Votes (user_id, discussion_item_id, upvote, last_vote_date) VALUES (?, ?, ?, CURRENT_TIMESTAMP)',
+      [userId, discussionItemId, parsedDirection === 1 ? 1 : 0]
+    );
+    newUserVote = parsedDirection;
+  }
+
+  const [voteTotals] = await pool.query(
+    `SELECT
+       COALESCE(SUM(CASE WHEN upvote = 1 THEN 1 ELSE 0 END), 0) AS upvotes,
+       COALESCE(SUM(CASE WHEN upvote = 0 THEN 1 ELSE 0 END), 0) AS downvotes
+     FROM Votes
+     WHERE discussion_item_id = ?`,
+    [discussionItemId]
+  );
+  const upvotes = Number(voteTotals[0]?.upvotes ?? 0);
+  const downvotes = Number(voteTotals[0]?.downvotes ?? 0);
+
+  return {
+    user_vote: newUserVote,
+    upvotes,
+    downvotes,
+    votes_count: upvotes - downvotes
+  };
+}
+
+/**
  * POST /api/posts/:post_id/vote
  * Toggle or switch an upvote/downvote on a post.
  */
@@ -315,56 +372,93 @@ router.post('/:post_id/vote', async (req, res, next) => {
       });
     }
 
-    const [existingVotes] = await pool.query(
-      'SELECT upvote FROM Votes WHERE user_id = ? AND discussion_item_id = ?',
-      [userId, discussionItemId]
-    );
-    const existing = existingVotes[0];
-
-    let newUserVote = 0;
-    if (
-      parsedDirection === 0 ||
-      (existing && (Number(existing.upvote) === 1 ? 1 : -1) === parsedDirection)
-    ) {
-      await pool.query(
-        'DELETE FROM Votes WHERE user_id = ? AND discussion_item_id = ?',
-        [userId, discussionItemId]
-      );
-      newUserVote = 0;
-    } else if (existing) {
-      await pool.query(
-        'UPDATE Votes SET upvote = ?, last_vote_date = CURRENT_TIMESTAMP WHERE user_id = ? AND discussion_item_id = ?',
-        [parsedDirection === 1 ? 1 : 0, userId, discussionItemId]
-      );
-      newUserVote = parsedDirection;
-    } else {
-      await pool.query(
-        'INSERT INTO Votes (user_id, discussion_item_id, upvote, last_vote_date) VALUES (?, ?, ?, CURRENT_TIMESTAMP)',
-        [userId, discussionItemId, parsedDirection === 1 ? 1 : 0]
-      );
-      newUserVote = parsedDirection;
-    }
-
-    const [voteTotals] = await pool.query(
-      `SELECT
-         COALESCE(SUM(CASE WHEN upvote = 1 THEN 1 ELSE 0 END), 0) AS upvotes,
-         COALESCE(SUM(CASE WHEN upvote = 0 THEN 1 ELSE 0 END), 0) AS downvotes
-       FROM Votes
-       WHERE discussion_item_id = ?`,
-      [discussionItemId]
-    );
-    const upvotes = Number(voteTotals[0]?.upvotes ?? 0);
-    const downvotes = Number(voteTotals[0]?.downvotes ?? 0);
+    const voteResult = await applyVoteToggle(userId, discussionItemId, parsedDirection);
 
     return res.status(200).json({
       success: true,
       data: {
         post_id: postId,
         user_id: userId,
-        user_vote: newUserVote,
-        upvotes,
-        downvotes,
-        votes_count: upvotes - downvotes
+        ...voteResult
+      }
+    });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+/**
+ * POST /api/posts/:post_id/comments/:comment_id/vote
+ * Toggle or switch an upvote/downvote on a comment.
+ */
+router.post('/:post_id/comments/:comment_id/vote', async (req, res, next) => {
+  try {
+    const postId = parsePositiveInt(req.params.post_id);
+    if (!postId) {
+      return res.status(400).json({
+        success: false,
+        error: 'Invalid path param: post_id'
+      });
+    }
+
+    const commentId = parsePositiveInt(req.params.comment_id);
+    if (!commentId) {
+      return res.status(400).json({
+        success: false,
+        error: 'Invalid path param: comment_id'
+      });
+    }
+
+    const { user_id, direction } = req.body || {};
+
+    const userId = parsePositiveInt(user_id);
+    if (!userId) {
+      return res.status(400).json({
+        success: false,
+        error: 'Missing or invalid required field: user_id'
+      });
+    }
+
+    const parsedDirection = parseVoteDirection(direction);
+    if (parsedDirection === null) {
+      return res.status(400).json({
+        success: false,
+        error: 'Invalid field: direction must be 1, -1, or 0'
+      });
+    }
+
+    const [commentRows] = await pool.query(
+      'SELECT post_id, comment_id, discussion_item_id FROM Comment WHERE post_id = ? AND comment_id = ?',
+      [postId, commentId]
+    );
+    if (commentRows.length === 0) {
+      return res.status(404).json({
+        success: false,
+        error: 'Bình luận không tồn tại trong bài viết này!'
+      });
+    }
+    const discussionItemId = Number(commentRows[0].discussion_item_id);
+
+    const [userRows] = await pool.query(
+      'SELECT id FROM AppUser WHERE id = ?',
+      [userId]
+    );
+    if (userRows.length === 0) {
+      return res.status(404).json({
+        success: false,
+        error: 'Người dùng không tồn tại trong hệ thống!'
+      });
+    }
+
+    const voteResult = await applyVoteToggle(userId, discussionItemId, parsedDirection);
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        post_id: postId,
+        comment_id: commentId,
+        user_id: userId,
+        ...voteResult
       }
     });
   } catch (err) {
@@ -374,7 +468,7 @@ router.post('/:post_id/vote', async (req, res, next) => {
 
 /**
  * GET /api/posts/:post_id/comments
- * List comments of a post with vote counts and edit counts.
+ * List comments of a post with vote counts, optional user_vote, and edit counts.
  */
 router.get('/:post_id/comments', async (req, res, next) => {
   try {
@@ -422,20 +516,43 @@ router.get('/:post_id/comments', async (req, res, next) => {
       [postId]
     );
 
-    const mappedRows = commentRows.map((row) => ({
-      post_id: Number(row.post_id),
-      comment_id: Number(row.comment_id),
-      content: row.content,
-      created_date: row.created_date,
-      user_id: Number(row.user_id),
-      parent_id: row.parent_id !== null ? Number(row.parent_id) : null,
-      discussion_item_id: Number(row.discussion_item_id),
-      author_username: row.author_username,
-      author_fullname: buildFullName(row),
-      upvotes: Number(row.upvotes),
-      downvotes: Number(row.downvotes),
-      edit_count: Number(row.edit_count)
-    }));
+    const queryUserId = parsePositiveInt(req.query?.user_id);
+    const userVotesMap = new Map();
+    if (queryUserId && commentRows.length > 0) {
+      const itemIds = commentRows.map((row) => Number(row.discussion_item_id));
+      const placeholders = itemIds.map(() => '?').join(',');
+      const [userVoteRows] = await pool.query(
+        `SELECT discussion_item_id, upvote
+         FROM Votes
+         WHERE user_id = ? AND discussion_item_id IN (${placeholders})`,
+        [queryUserId, ...itemIds]
+      );
+      for (const vr of userVoteRows) {
+        userVotesMap.set(Number(vr.discussion_item_id), Number(vr.upvote) === 1 ? 1 : -1);
+      }
+    }
+
+    const mappedRows = commentRows.map((row) => {
+      const discussionItemId = Number(row.discussion_item_id);
+      const upvotes = Number(row.upvotes);
+      const downvotes = Number(row.downvotes);
+      return {
+        post_id: Number(row.post_id),
+        comment_id: Number(row.comment_id),
+        content: row.content,
+        created_date: row.created_date,
+        user_id: Number(row.user_id),
+        parent_id: row.parent_id !== null ? Number(row.parent_id) : null,
+        discussion_item_id: discussionItemId,
+        author_username: row.author_username,
+        author_fullname: buildFullName(row),
+        upvotes,
+        downvotes,
+        votes_count: upvotes - downvotes,
+        user_vote: userVotesMap.get(discussionItemId) ?? 0,
+        edit_count: Number(row.edit_count)
+      };
+    });
 
     return res.status(200).json({
       success: true,
@@ -595,6 +712,8 @@ router.post('/:post_id/comments', async (req, res, next) => {
         author_fullname: buildFullName(row),
         upvotes: 0,
         downvotes: 0,
+        votes_count: 0,
+        user_vote: 0,
         edit_count: 0
       }
     });
