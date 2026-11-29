@@ -24,6 +24,9 @@ export default function AppLayout({
   showAdminSection = true,
   searchValue,
   onSearchChange,
+  onSearchCompositionStart,
+  onSearchCompositionEnd,
+  onSearchCommit,
 }) {
   const location = useLocation();
   const currentCommId = new URLSearchParams(location.search).get('comm_id');
@@ -56,7 +59,13 @@ export default function AppLayout({
 
   return (
     <div className="min-h-screen bg-[#f5f8fb] text-[#182433] flex flex-col">
-      <NavBar searchValue={searchValue} onSearchChange={onSearchChange} />
+      <NavBar
+        searchValue={searchValue}
+        onSearchChange={onSearchChange}
+        onSearchCompositionStart={onSearchCompositionStart}
+        onSearchCompositionEnd={onSearchCompositionEnd}
+        onSearchCommit={onSearchCommit}
+      />
 
       <div className="w-full max-w-[1440px] mx-auto px-6 py-6 flex gap-6 flex-1 items-start">
         <aside className="hidden lg:flex flex-col justify-between w-[226px] min-h-[760px] shrink-0 bg-white border border-[#e1e8ef] rounded-[14px] p-4 sticky top-[96px]">

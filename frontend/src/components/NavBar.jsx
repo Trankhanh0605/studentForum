@@ -4,13 +4,20 @@ import { Check, LogOut, Users, Shield, MessageSquareWarning, BarChart3, Home } f
 import { DEMO_USERS, getCurrentSession, setCurrentSession, clearSession } from '../services/api';
 import { uiStore } from '../services/mockUiStore';
 
-export default function NavBar({ searchValue = '', onSearchChange }) {
+export default function NavBar({
+  searchValue = '',
+  onSearchChange,
+  onSearchCompositionStart,
+  onSearchCompositionEnd,
+  onSearchCommit,
+}) {
   const navigate = useNavigate();
   const location = useLocation();
   const menuRef = useRef(null);
 
   const [currentUser, setCurrentUser] = useState(getCurrentSession());
   const [menuOpen, setMenuOpen] = useState(false);
+  const [localSearch, setLocalSearch] = useState('');
   const [unreadCount, setUnreadCount] = useState(
     () => uiStore.getNotifications().filter((n) => !n.read).length
   );
@@ -82,11 +89,23 @@ export default function NavBar({ searchValue = '', onSearchChange }) {
           <div className="hidden md:block w-full max-w-[460px]">
             <input
               type="text"
-              value={searchValue}
-              onChange={(e) => onSearchChange?.(e.target.value)}
+              value={onSearchChange ? searchValue : localSearch}
+              onCompositionStart={onSearchCompositionStart}
+              onCompositionEnd={(e) => onSearchCompositionEnd?.(e.currentTarget.value)}
+              onChange={(e) => {
+                if (onSearchChange) {
+                  onSearchChange(e.target.value, Boolean(e.nativeEvent?.isComposing));
+                } else {
+                  setLocalSearch(e.target.value);
+                }
+              }}
               onKeyDown={(e) => {
-                if (e.key === 'Enter' && location.pathname !== '/posts') {
-                  navigate(`/posts?q=${encodeURIComponent(e.currentTarget.value)}`);
+                if (e.key === 'Enter' && !e.nativeEvent?.isComposing) {
+                  if (location.pathname !== '/posts') {
+                    navigate(`/posts?q=${encodeURIComponent(e.currentTarget.value)}`);
+                  } else {
+                    onSearchCommit?.(e.currentTarget.value);
+                  }
                 }
               }}
               placeholder="Search posts, tags, forums, communities..."

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Lock, PencilLine, Plus, Search, Trash2 } from 'lucide-react';
 import AppLayout from '../components/AppLayout';
@@ -146,6 +146,15 @@ export default function PostManagementPage() {
   const sortKey = SORTS[searchParams.get('sort')] ? searchParams.get('sort') : 'newest';
   const previewParam = searchParams.get('preview') === '1';
 
+  const [searchInput, setSearchInput] = useState(keyword);
+  const [prevKeyword, setPrevKeyword] = useState(keyword);
+  if (prevKeyword !== keyword) {
+    setPrevKeyword(keyword);
+    setSearchInput(keyword);
+  }
+  const isComposingRef = useRef(false);
+  const searchDebounceRef = useRef(null);
+
   const [currentUser, setCurrentUser] = useState(getCurrentSession());
   const [storeVersion, setStoreVersion] = useState(0);
   const [savedIds, setSavedIds] = useState(() => uiStore.getSavedPostIds());
@@ -205,6 +214,13 @@ export default function PostManagementPage() {
     communityService.getMembers(commId).catch(() => {});
   }, [commId, reloadKey]);
 
+  useEffect(
+    () => () => {
+      if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
+    },
+    []
+  );
+
   useEffect(() => {
     let alive = true;
     const timer = setTimeout(() => {
@@ -244,12 +260,50 @@ export default function PostManagementPage() {
   }, [commId, forumName, keyword, reloadKey]);
 
   const updateParams = (patch) => {
-    const next = new URLSearchParams(searchParams);
-    Object.entries(patch).forEach(([k, v]) => {
-      if (v === '' || v === null || v === undefined) next.delete(k);
-      else next.set(k, String(v));
-    });
-    setSearchParams(next, { replace: true });
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        Object.entries(patch).forEach(([k, v]) => {
+          if (v === '' || v === null || v === undefined) next.delete(k);
+          else next.set(k, String(v));
+        });
+        return next;
+      },
+      { replace: true }
+    );
+  };
+
+  const commitSearchNow = (val) => {
+    if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
+    updateParams({ q: val });
+  };
+
+  const scheduleSearchCommit = (val) => {
+    if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
+    if (val === '') {
+      updateParams({ q: '' });
+      return;
+    }
+    searchDebounceRef.current = setTimeout(() => {
+      updateParams({ q: val });
+    }, 250);
+  };
+
+  const handleSearchInputChange = (val, composing = false) => {
+    setSearchInput(val);
+    if (isComposingRef.current || composing) return;
+    scheduleSearchCommit(val);
+  };
+
+  const handleCompositionStart = () => {
+    isComposingRef.current = true;
+    if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
+  };
+
+  const handleCompositionEnd = (val) => {
+    isComposingRef.current = false;
+    setSearchInput(val);
+    scheduleSearchCommit(val);
   };
 
   const community = communities.find((c) => Number(c.comm_id) === commId);
@@ -421,8 +475,11 @@ export default function PostManagementPage() {
       activeNav={
         isSavedFilter ? 'saved' : searchParams.get('comm_id') || isPreview ? 'communities' : 'home'
       }
-      searchValue={keyword}
-      onSearchChange={(v) => updateParams({ q: v })}
+      searchValue={searchInput}
+      onSearchChange={handleSearchInputChange}
+      onSearchCompositionStart={handleCompositionStart}
+      onSearchCompositionEnd={handleCompositionEnd}
+      onSearchCommit={commitSearchNow}
     >
       <div className="flex flex-col xl:flex-row gap-6 items-start">
         <div className="flex-1 min-w-0 w-full space-y-4">
@@ -586,9 +643,22 @@ export default function PostManagementPage() {
                   <Search className="w-4 h-4 text-[#667789] absolute left-3 top-1/2 -translate-y-1/2" />
                   <input
                     type="search"
-                    value={keyword}
+                    value={searchInput}
                     maxLength={255}
-                    onChange={(e) => updateParams({ q: e.target.value })}
+                    onCompositionStart={handleCompositionStart}
+                    onCompositionEnd={(e) => handleCompositionEnd(e.currentTarget.value)}
+                    onChange={(e) =>
+                      handleSearchInputChange(e.target.value, Boolean(e.nativeEvent?.isComposing))
+                    }
+                    onKeyDown={(e) => {
+                      if (
+                        e.key === 'Enter' &&
+                        !isComposingRef.current &&
+                        !e.nativeEvent?.isComposing
+                      ) {
+                        commitSearchNow(e.currentTarget.value);
+                      }
+                    }}
                     placeholder="Search posts by title or content..."
                     className="w-full bg-[#f5f8fb] border border-[#e1e8ef] rounded-[8px] pl-9 pr-3 py-2 text-[12px] focus:outline-none focus:border-[#4d8dba] focus:bg-white"
                   />
